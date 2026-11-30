@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { CORE_SCHEMA, defineMappingTag, load as yamlLoad } from "js-yaml";
+import { CORE_SCHEMA, defineMappingTag, mergeTag, load as yamlLoad } from "js-yaml";
 import {
   LoadPatternSummary,
   MonitoringConfig,
@@ -318,7 +318,8 @@ const PEWPEW_YAML_TAGS = ["linear", "step", "fixed"].map(
     identify: () => false
   })
 );
-const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(...PEWPEW_YAML_TAGS);
+// js-yaml 5's CORE_SCHEMA leaves out the `<<` merge key that 4.x's DEFAULT_SCHEMA had
+const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, ...PEWPEW_YAML_TAGS);
 
 // Parse YAML test config to extract load test details
 export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {

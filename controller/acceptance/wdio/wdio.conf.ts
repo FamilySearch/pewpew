@@ -19,7 +19,10 @@ export const config = {
   capabilities: [{
     browserName: "chrome",
     "goog:chromeOptions": {
-      args: ["--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--window-size=1920,1080"]
+      args: ["--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--window-size=1920,1080"],
+      // The build systems are plain http on an internal ELB. Chrome 158 turned HTTPS-First on by
+      // default, which blocks those navigations and leaves headless Chrome on an empty document
+      prefs: { "https_only_mode_enabled": false }
     }
   }],
 

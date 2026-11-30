@@ -170,6 +170,19 @@ providers:
       expect(result.providers).to.include("sessionData");
     });
 
+    it("should resolve merge keys in endpoints", () => {
+      const yaml = `
+defaults: &defaults
+  method: POST
+  peak_load: 10hps
+endpoints:
+  - <<: *defaults
+    url: https://api.example.com/merged
+`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.endpoints).to.deep.equal(["POST https://api.example.com/merged (10hps)"]);
+    });
+
     it("should handle empty or invalid YAML", () => {
       const result = parseYamlTestConfig("");
       expect(result.endpoints).to.have.length(0);

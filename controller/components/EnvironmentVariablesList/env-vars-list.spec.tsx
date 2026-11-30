@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { EnvironmentVariablesList } from ".";
-import React from "react";
 import userEvent from "@testing-library/user-event";
 
 describe("EnvironmentVariablesList", () => {

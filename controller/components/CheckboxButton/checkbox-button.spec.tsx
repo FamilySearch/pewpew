@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { CheckboxButton } from ".";
-import React from "react";
 
 describe("CheckboxButton", () => {
   describe("Rendering", () => {

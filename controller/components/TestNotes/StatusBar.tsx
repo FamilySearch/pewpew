@@ -1,4 +1,3 @@
-import React from "react";
 import { colors } from "./editorStyles";
 import styled from "styled-components";
 import { useNotesContext } from "./NotesContext";

@@ -10,7 +10,6 @@ vi.mock("next/router", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.f
 import { AuthPermission, TestData } from "../../types";
 import TestInfo, { canDownloadTestFiles } from ".";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import React from "react";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 
 const baseTestData: TestData = {

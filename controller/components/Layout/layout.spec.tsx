@@ -10,7 +10,6 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...props }: any) => <a
 import { render, screen } from "@testing-library/react";
 import { AuthPermission } from "../../types";
 import Layout from ".";
-import React from "react";
 
 describe("Layout Component", () => {
   it("renders children", () => {

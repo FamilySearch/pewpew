@@ -19,7 +19,6 @@ vi.mock("../../src/clientutil", async (importOriginal) => ({
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { LinkButton } from ".";
-import React from "react";
 import { formatPageHref } from "../../src/clientutil";
 
 describe("LinkButton", () => {

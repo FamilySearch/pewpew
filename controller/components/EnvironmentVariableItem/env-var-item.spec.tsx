@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { EnvironmentVariableItem } from ".";
-import React from "react";
 
 describe("EnvironmentVariableItem", () => {
   const defaultProps = {

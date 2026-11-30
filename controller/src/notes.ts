@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { CORE_SCHEMA, defineMappingTag, load as yamlLoad } from "js-yaml";
 import {
   LoadPatternSummary,
   MonitoringConfig,
@@ -16,7 +17,6 @@ import {
 import { LOCAL_FILE_LOCATION } from "./util";
 import fs from "node:fs/promises";
 import { promisify } from "node:util";
-import yaml from "js-yaml";
 import { gunzip as zlibGunzip } from "node:zlib";
 
 const gunzip = promisify(zlibGunzip);
@@ -304,18 +304,26 @@ function extractProviders (parsed: Record<string, unknown>): string[] {
 }
 
 // Custom YAML schema to handle PewPew tags like !linear
-const PEWPEW_YAML_TYPES = ["linear", "step", "fixed"].map(
-  (tag) => new yaml.Type(`!${tag}`, {
-    kind: "mapping",
-    construct: (data: Record<string, unknown>) => ({ [tag]: data })
+const PEWPEW_YAML_TAGS = ["linear", "step", "fixed"].map(
+  (tag) => defineMappingTag<Record<string, unknown>>(`!${tag}`, {
+    create: () => ({}),
+    addPair: (carrier, key, value) => {
+      carrier[String(key)] = value;
+      return "";
+    },
+    has: (carrier, key) => Object.prototype.hasOwnProperty.call(carrier, String(key)),
+    keys: (result) => Object.keys(result),
+    get: (result, key) => result[String(key)],
+    finalize: (carrier) => ({ [tag]: carrier }),
+    identify: () => false
   })
 );
-const PEWPEW_SCHEMA = yaml.DEFAULT_SCHEMA.extend(PEWPEW_YAML_TYPES);
+const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(...PEWPEW_YAML_TAGS);
 
 // Parse YAML test config to extract load test details
 export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {
   try {
-    const parsed = yaml.load(yamlContent, { schema: PEWPEW_SCHEMA }) as Record<string, unknown>;
+    const parsed = yamlLoad(yamlContent, { schema: PEWPEW_SCHEMA }) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") {
       return { endpoints: [], loadPatterns: [], providers: [] };
     }

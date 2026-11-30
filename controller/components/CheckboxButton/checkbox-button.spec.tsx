@@ -6,13 +6,13 @@ describe("CheckboxButton", () => {
   describe("Rendering", () => {
     it("should render a checked checkbox when value is true", () => {
       render(<CheckboxButton id="test-id" value={true} onClick={() => { /* noop */ }} />);
-      const input = screen.getByRole("checkbox") as HTMLInputElement;
+      const input = screen.getByRole("checkbox", { hidden: true }) as HTMLInputElement;
       expect(input.checked).toBe(true);
     });
 
     it("should render an unchecked checkbox when value is false", () => {
       render(<CheckboxButton id="test-id" value={false} onClick={() => { /* noop */ }} />);
-      const input = screen.getByRole("checkbox") as HTMLInputElement;
+      const input = screen.getByRole("checkbox", { hidden: true }) as HTMLInputElement;
       expect(input.checked).toBe(false);
     });
 
@@ -44,7 +44,7 @@ describe("CheckboxButton", () => {
     it("should call onClick when the checkbox input is clicked", () => {
       const mockClick = vi.fn();
       render(<CheckboxButton id="test-id" value={false} onClick={mockClick} />);
-      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("checkbox", { hidden: true }));
       expect(mockClick).toHaveBeenCalledTimes(1);
     });
 

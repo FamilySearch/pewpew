@@ -294,17 +294,26 @@ providers:
       expect(result.providers).to.have.length(0);
     });
 
-    it("should parse PewPew custom YAML tags like !linear", () => {
+    it("should parse the values of PewPew custom YAML tags !linear, !step and !fixed", () => {
       const yaml = `
 load_pattern:
   - !linear
     from: 0%
     to: 100%
     over: 5m
+  - !step
+    from: 10%
+    to: 50%
+    duration: 2m
+  - !fixed
+    to: 75%
+    over: 1m
 `;
       const result = parseYamlTestConfig(yaml);
-      expect(result.loadPatterns).to.have.length(1);
-      expect(result.loadPatterns[0].type).to.equal("linear");
+      expect(result.loadPatterns).to.have.length(3);
+      expect(result.loadPatterns[0]).to.deep.equal({ type: "linear", from: "0%", to: "100%", duration: "5m" });
+      expect(result.loadPatterns[1]).to.deep.equal({ type: "step", from: "10%", to: "50%", duration: "2m" });
+      expect(result.loadPatterns[2]).to.deep.equal({ type: "fixed", from: undefined, to: "75%", duration: "1m" });
     });
   });
 

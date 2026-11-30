@@ -306,7 +306,8 @@ function extractProviders (parsed: Record<string, unknown>): string[] {
 // Custom YAML schema to handle PewPew tags like !linear
 const PEWPEW_YAML_TAGS = ["linear", "step", "fixed"].map(
   (tag) => defineMappingTag<Record<string, unknown>>(`!${tag}`, {
-    create: () => ({}),
+    // No prototype, so a `__proto__:` key in the YAML is stored as a plain key instead of replacing it
+    create: () => Object.create(null) as Record<string, unknown>,
     addPair: (carrier, key, value) => {
       carrier[String(key)] = value;
       return "";

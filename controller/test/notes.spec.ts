@@ -315,6 +315,21 @@ load_pattern:
       expect(result.loadPatterns[1]).to.deep.equal({ type: "step", from: "10%", to: "50%", duration: "2m" });
       expect(result.loadPatterns[2]).to.deep.equal({ type: "fixed", from: undefined, to: "75%", duration: "1m" });
     });
+
+    it("should not let a __proto__ key in a tagged block supply inherited values", () => {
+      const yaml = `
+load_pattern:
+  - !linear
+    __proto__:
+      from: 9%
+    to: 100%
+    over: 5m
+`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.loadPatterns).to.have.length(1);
+      expect(result.loadPatterns[0].from).to.equal(undefined);
+      expect(result.loadPatterns[0].to).to.equal("100%");
+    });
   });
 
   describe("generateNotesMarkdown", () => {

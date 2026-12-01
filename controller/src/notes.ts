@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { CORE_SCHEMA, defineMappingTag, mergeTag, load as yamlLoad } from "js-yaml";
+import { CORE_SCHEMA, defineMappingTag, defineScalarTag, defineSequenceTag, mergeTag, load as yamlLoad } from "js-yaml";
 import {
   LoadPatternSummary,
   MonitoringConfig,
@@ -303,36 +303,43 @@ function extractProviders (parsed: Record<string, unknown>): string[] {
   return [];
 }
 
-<<<<<<< HEAD
 // Custom YAML schema to handle PewPew tags. Scripting configs tag load patterns (!linear),
 // providers (!file, !response, !list, !range), logger targets (!stdout, !stderr, !file),
 // bodies (!str, !file, !multipart) and declares (!x, !c), so accept any "!tag" on a
 // scalar, sequence or mapping and turn it into { tag: value } instead of failing the parse.
-const PEWPEW_YAML_TYPES = (["scalar", "sequence", "mapping"] as const).map(
-  (kind) => new yaml.Type("!", {
-    kind,
-    multi: true,
-    construct: (data: unknown, tag?: string) => ({ [(tag || "!").slice(1)]: data ?? {} })
-=======
-// Custom YAML schema to handle PewPew tags like !linear
-const PEWPEW_YAML_TAGS = ["linear", "step", "fixed"].map(
-  (tag) => defineMappingTag<Record<string, unknown>>(`!${tag}`, {
-    // No prototype, so a `__proto__:` key in the YAML is stored as a plain key instead of replacing it
-    create: () => Object.create(null) as Record<string, unknown>,
-    addPair: (carrier, key, value) => {
-      carrier[String(key)] = value;
-      return "";
-    },
-    has: (carrier, key) => Object.prototype.hasOwnProperty.call(carrier, String(key)),
-    keys: (result) => Object.keys(result),
-    get: (result, key) => result[String(key)],
-    finalize: (carrier) => ({ [tag]: carrier }),
-    identify: () => false
->>>>>>> origin/master
-  })
-);
+interface MappingCarrier { tagName: string; data: Record<string, unknown> }
+// Mapping carrier/result helpers extract the wrapped data so merge keys (`<<`) still work
+// if a tagged mapping is ever used as a merge source.
+const mappingResultData = (result: Record<string, unknown>): Record<string, unknown> =>
+  (Object.values(result)[0] as Record<string, unknown> | undefined) ?? {};
+const PEWPEW_SCALAR_TAG = defineScalarTag("!", {
+  matchByTagPrefix: true,
+  resolve: (source, _isExplicit, tagName) => ({ [tagName.slice(1)]: source ?? {} }),
+  identify: () => false
+});
+const PEWPEW_SEQUENCE_TAG = defineSequenceTag<{ tagName: string; items: unknown[] }, Record<string, unknown>>("!", {
+  matchByTagPrefix: true,
+  create: (tagName) => ({ tagName, items: [] }),
+  addItem: (carrier, item) => { carrier.items.push(item); },
+  finalize: (carrier) => ({ [carrier.tagName.slice(1)]: carrier.items }),
+  identify: () => false
+});
+const PEWPEW_MAPPING_TAG = defineMappingTag<MappingCarrier, Record<string, unknown>>("!", {
+  matchByTagPrefix: true,
+  // No prototype, so a `__proto__:` key in the YAML is stored as a plain key instead of replacing it
+  create: (tagName) => ({ tagName, data: Object.create(null) as Record<string, unknown> }),
+  addPair: (carrier, key, value) => {
+    carrier.data[String(key)] = value;
+    return "";
+  },
+  has: (carrier, key) => Object.prototype.hasOwnProperty.call(carrier.data, String(key)),
+  keys: (result) => Object.keys(mappingResultData(result)),
+  get: (result, key) => mappingResultData(result)[String(key)],
+  finalize: (carrier) => ({ [carrier.tagName.slice(1)]: carrier.data }),
+  identify: () => false
+});
 // js-yaml 5's CORE_SCHEMA leaves out the `<<` merge key that 4.x's DEFAULT_SCHEMA had
-const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, ...PEWPEW_YAML_TAGS);
+const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, PEWPEW_SCALAR_TAG, PEWPEW_SEQUENCE_TAG, PEWPEW_MAPPING_TAG);
 
 // Parse YAML test config to extract load test details
 export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {

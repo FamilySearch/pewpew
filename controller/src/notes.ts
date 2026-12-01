@@ -307,14 +307,13 @@ function extractProviders (parsed: Record<string, unknown>): string[] {
 // providers (!file, !response, !list, !range), logger targets (!stdout, !stderr, !file),
 // bodies (!str, !file, !multipart) and declares (!x, !c), so accept any "!tag" on a
 // scalar, sequence or mapping and turn it into { tag: value } instead of failing the parse.
+// A `<<` merge can only take a tagged mapping as its source: js-yaml 5 rejects tagged
+// scalars and sequences there, and parseYamlTestConfig falls back to empty results.
 interface MappingCarrier { tagName: string; data: Record<string, unknown> }
-// Mapping carrier/result helpers extract the wrapped data so merge keys (`<<`) still work
-// if a tagged mapping is ever used as a merge source.
-const mappingResultData = (result: Record<string, unknown>): Record<string, unknown> =>
-  (Object.values(result)[0] as Record<string, unknown> | undefined) ?? {};
 const PEWPEW_SCALAR_TAG = defineScalarTag("!", {
   matchByTagPrefix: true,
-  resolve: (source, _isExplicit, tagName) => ({ [tagName.slice(1)]: source ?? {} }),
+  // A bare tag (`to: !stdout`) is an empty string here; js-yaml 4 gave it null, which we turned into {}
+  resolve: (source, _isExplicit, tagName) => ({ [tagName.slice(1)]: source === "" ? {} : source }),
   identify: () => false
 });
 const PEWPEW_SEQUENCE_TAG = defineSequenceTag<{ tagName: string; items: unknown[] }, Record<string, unknown>>("!", {
@@ -333,13 +332,14 @@ const PEWPEW_MAPPING_TAG = defineMappingTag<MappingCarrier, Record<string, unkno
     return "";
   },
   has: (carrier, key) => Object.prototype.hasOwnProperty.call(carrier.data, String(key)),
-  keys: (result) => Object.keys(mappingResultData(result)),
-  get: (result, key) => mappingResultData(result)[String(key)],
+  // Merge the { tag: data } wrapper itself, as js-yaml 4 did, so `<<: *anchor` keeps the tag
+  keys: (result) => Object.keys(result),
+  get: (result, key) => result[String(key)],
   finalize: (carrier) => ({ [carrier.tagName.slice(1)]: carrier.data }),
   identify: () => false
 });
 // js-yaml 5's CORE_SCHEMA leaves out the `<<` merge key that 4.x's DEFAULT_SCHEMA had
-const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, PEWPEW_SCALAR_TAG, PEWPEW_SEQUENCE_TAG, PEWPEW_MAPPING_TAG);
+export const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, PEWPEW_SCALAR_TAG, PEWPEW_SEQUENCE_TAG, PEWPEW_MAPPING_TAG);
 
 // Parse YAML test config to extract load test details
 export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {

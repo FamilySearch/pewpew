@@ -1,6 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, _Object as S3Object } from "@aws-sdk/client-s3";
 import {
   NOTES_SECTIONS,
+  PEWPEW_SCHEMA,
   buildNotesMetadata,
   deletePewPewNotes,
   generateNotesMarkdown,
@@ -35,6 +36,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { s3 } from "@fs/ppaas-common";
 import { sdkStreamMixin } from "@smithy/util-stream";
+import { load as yamlLoad } from "js-yaml";
 import { gzip as zlibGzip } from "node:zlib";
 
 const gzip = promisify(zlibGzip);
@@ -369,6 +371,45 @@ endpoints:
       expect(result.endpoints).to.deep.equal(["POST http://127.0.0.1:8080/healthcheck (30hpm)"]);
       expect(result.loadPatterns).to.deep.equal([{ type: "linear", from: "1%", to: "100%", duration: "${v:rampTime}" }]);
       expect(result.providers).to.deep.equal(["sessionId", "localFile", "range", "names"]);
+    });
+
+    it("should keep the tag when a tagged mapping is a merge source", () => {
+      const yaml = `
+ramp: &ramp !linear
+  from: 1%
+  to: 100%
+load_pattern:
+  - <<: *ramp
+`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.loadPatterns).to.deep.equal([{ type: "linear", from: "1%", to: "100%", duration: undefined }]);
+    });
+  });
+
+  describe("PEWPEW_SCHEMA", () => {
+    const parse = (yaml: string): unknown => yamlLoad(yaml, { schema: PEWPEW_SCHEMA });
+
+    it("should parse tagged scalars, sequences and mappings to { tag: value }", () => {
+      expect(parse("body: !str hello\nnames: !list [a, b]\nfile: !file {path: a.csv}")).to.deep.equal({
+        body: { str: "hello" },
+        names: { list: ["a", "b"] },
+        file: { file: { path: "a.csv" } }
+      });
+    });
+
+    it("should parse a bare tag to { tag: {} }", () => {
+      expect(parse("to: !stdout")).to.deep.equal({ to: { stdout: {} } });
+    });
+
+    it("should leave core !! tags alone", () => {
+      expect(parse("a: !!str 123\nb: !!int '5'")).to.deep.equal({ a: "123", b: 5 });
+    });
+
+    it("should merge a tagged mapping as { tag: data }", () => {
+      expect(parse("base: &b !linear {from: 1}\nother:\n  <<: *b\n  to: 2")).to.deep.equal({
+        base: { linear: { from: 1 } },
+        other: { linear: { from: 1 }, to: 2 }
+      });
     });
   });
 

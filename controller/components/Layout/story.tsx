@@ -1,6 +1,5 @@
 import { Layout, OTHER_CONTROLLERS_DEFAULT, OtherControllers } from ".";
 import { AuthPermission } from "../../types";
-import React from "react";
 
 /**
  * Developing and visually testing components in isolation before composing them in your app is useful.

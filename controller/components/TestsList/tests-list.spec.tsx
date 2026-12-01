@@ -5,7 +5,6 @@ vi.mock("axios", () => ({
 }));
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import React from "react";
 import { TestData } from "../../types";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 import TestsList from ".";

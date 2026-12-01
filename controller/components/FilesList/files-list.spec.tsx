@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { FilesList } from ".";
-import React from "react";
 
 describe("FilesList", () => {
   describe("Rendering with string array", () => {

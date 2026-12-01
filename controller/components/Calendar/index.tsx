@@ -1,7 +1,7 @@
 import { CalendarOptions, PluginDef } from "@fullcalendar/core";
 import { LogLevel, log } from "../../src/log";
-import React, { useEffect, useState } from "react";
 import { formatPageHref, getHourMinuteFromTimestamp } from "../../src/clientutil";
+import { useEffect, useState } from "react";
 import Div from "../Div";
 import Script from "next/script";
 import dynamic from "next/dynamic";

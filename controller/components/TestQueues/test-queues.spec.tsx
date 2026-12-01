@@ -3,7 +3,6 @@ vi.mock("../Alert", () => ({ Danger: ({ children }: any) => <span role="alert">{
 vi.mock("../Div", () => ({ default: ({ children, ...props }: any) => <div {...props}>{children}</div> }));
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
 import { TestQueues } from ".";
 
 const defaultProps = {

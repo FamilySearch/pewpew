@@ -1,5 +1,4 @@
 import { VIEW_MODES, ViewMode, useNotesContext } from "./NotesContext";
-import React from "react";
 import { colors } from "./editorStyles";
 import styled from "styled-components";
 

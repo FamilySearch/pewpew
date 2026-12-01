@@ -14,7 +14,6 @@ import { LogLevel as LogLevelServer, log as logServer } from "@fs/ppaas-common";
 import { StartTestForm, StartTestProps } from "../components/StartTestForm";
 import Layout from "../components/Layout";
 import { QueueInitialProps } from "../components/TestQueues";
-import React from "react";
 import { TestManager } from "../src/testmanager";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 import { VersionInitalProps } from "../components/PewPewVersions";

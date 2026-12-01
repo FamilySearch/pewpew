@@ -10,7 +10,7 @@ import {
   ToolbarBtn,
   ToolbarGroup
 } from "./toolbarStyles";
-import React, { useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import type { Editor } from "@tiptap/react";
 
 function LinkDialog ({ editor }: { editor: Editor }) {

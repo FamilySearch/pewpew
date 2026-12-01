@@ -5,7 +5,6 @@ vi.mock("./MarkdownPreview", () => ({ default: () => <div data-testid="mock-prev
 import { NotesProvider, VIEW_MODES, useNotesContext } from "./NotesContext";
 import { fireEvent, render, screen } from "@testing-library/react";
 import EditorLayout from "./EditorLayout";
-import React from "react";
 
 const mockEditor = {} as any;
 const mockGetContent = vi.fn(() => "content");

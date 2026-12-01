@@ -1,6 +1,5 @@
 import { NotesProvider, useNotesContext } from "./NotesContext";
 import { fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
 import StatusBar from "./StatusBar";
 
 function StatsUpdater ({ getText }: { getText: () => string }) {

@@ -12,7 +12,6 @@ vi.mock("react-datepicker", () => ({ default: () => <input data-testid="date-pic
 import { AuthPermission, AuthPermissions, PreviousTestData } from "../../types";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueueInitialProps } from "../TestQueues";
-import React from "react";
 import StartTestForm from ".";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 import { VersionInitalProps } from "../PewPewVersions";

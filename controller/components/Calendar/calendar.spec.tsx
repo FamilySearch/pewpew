@@ -7,7 +7,6 @@ vi.mock("next/script", () => ({ default: () => null }));
 
 import { render, screen } from "@testing-library/react";
 import PPaaSCalendar from ".";
-import React from "react";
 
 describe("Calendar Component", () => {
   it("renders without crashing", () => {

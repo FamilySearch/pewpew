@@ -14,7 +14,6 @@ import {
 } from "next";
 import { H1, H3 } from "../components/Headers";
 import { LogLevel, log } from "../src/log";
-import React, { useState } from "react";
 import axios, { AxiosResponse } from "axios";
 import { formatError, formatPageHref } from "../src/clientutil";
 import { Danger } from "../components/Alert";
@@ -24,6 +23,7 @@ import { TestNotes } from "../components/TestNotes";
 import { authPage } from "../src/authserver";
 import styled from "styled-components";
 import { useRouter } from "next/router";
+import { useState } from "react";
 
 const Column = styled(Div)`
   flex-flow: column;

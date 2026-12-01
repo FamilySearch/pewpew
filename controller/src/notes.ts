@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { CORE_SCHEMA, defineMappingTag, defineScalarTag, defineSequenceTag, mergeTag, load as yamlLoad } from "js-yaml";
 import {
   LoadPatternSummary,
   MonitoringConfig,
@@ -16,7 +17,6 @@ import {
 import { LOCAL_FILE_LOCATION } from "./util";
 import fs from "node:fs/promises";
 import { promisify } from "node:util";
-import yaml from "js-yaml";
 import { gunzip as zlibGunzip } from "node:zlib";
 
 const gunzip = promisify(zlibGunzip);
@@ -307,19 +307,44 @@ function extractProviders (parsed: Record<string, unknown>): string[] {
 // providers (!file, !response, !list, !range), logger targets (!stdout, !stderr, !file),
 // bodies (!str, !file, !multipart) and declares (!x, !c), so accept any "!tag" on a
 // scalar, sequence or mapping and turn it into { tag: value } instead of failing the parse.
-const PEWPEW_YAML_TYPES = (["scalar", "sequence", "mapping"] as const).map(
-  (kind) => new yaml.Type("!", {
-    kind,
-    multi: true,
-    construct: (data: unknown, tag?: string) => ({ [(tag || "!").slice(1)]: data ?? {} })
-  })
-);
-const PEWPEW_SCHEMA = yaml.DEFAULT_SCHEMA.extend(PEWPEW_YAML_TYPES);
+// A `<<` merge can only take a tagged mapping as its source: js-yaml 5 rejects tagged
+// scalars and sequences there, and parseYamlTestConfig falls back to empty results.
+interface MappingCarrier { tagName: string; data: Record<string, unknown> }
+const PEWPEW_SCALAR_TAG = defineScalarTag("!", {
+  matchByTagPrefix: true,
+  // A bare tag (`to: !stdout`) is an empty string here; js-yaml 4 gave it null, which we turned into {}
+  resolve: (source, _isExplicit, tagName) => ({ [tagName.slice(1)]: source === "" ? {} : source }),
+  identify: () => false
+});
+const PEWPEW_SEQUENCE_TAG = defineSequenceTag<{ tagName: string; items: unknown[] }, Record<string, unknown>>("!", {
+  matchByTagPrefix: true,
+  create: (tagName) => ({ tagName, items: [] }),
+  addItem: (carrier, item) => { carrier.items.push(item); },
+  finalize: (carrier) => ({ [carrier.tagName.slice(1)]: carrier.items }),
+  identify: () => false
+});
+const PEWPEW_MAPPING_TAG = defineMappingTag<MappingCarrier, Record<string, unknown>>("!", {
+  matchByTagPrefix: true,
+  // No prototype, so a `__proto__:` key in the YAML is stored as a plain key instead of replacing it
+  create: (tagName) => ({ tagName, data: Object.create(null) as Record<string, unknown> }),
+  addPair: (carrier, key, value) => {
+    carrier.data[String(key)] = value;
+    return "";
+  },
+  has: (carrier, key) => Object.prototype.hasOwnProperty.call(carrier.data, String(key)),
+  // Merge the { tag: data } wrapper itself, as js-yaml 4 did, so `<<: *anchor` keeps the tag
+  keys: (result) => Object.keys(result),
+  get: (result, key) => result[String(key)],
+  finalize: (carrier) => ({ [carrier.tagName.slice(1)]: carrier.data }),
+  identify: () => false
+});
+// js-yaml 5's CORE_SCHEMA leaves out the `<<` merge key that 4.x's DEFAULT_SCHEMA had
+export const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, PEWPEW_SCALAR_TAG, PEWPEW_SEQUENCE_TAG, PEWPEW_MAPPING_TAG);
 
 // Parse YAML test config to extract load test details
 export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {
   try {
-    const parsed = yaml.load(yamlContent, { schema: PEWPEW_SCHEMA }) as Record<string, unknown>;
+    const parsed = yamlLoad(yamlContent, { schema: PEWPEW_SCHEMA }) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") {
       return { endpoints: [], loadPatterns: [], providers: [] };
     }

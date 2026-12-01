@@ -1,6 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, _Object as S3Object } from "@aws-sdk/client-s3";
 import {
   NOTES_SECTIONS,
+  PEWPEW_SCHEMA,
   buildNotesMetadata,
   deletePewPewNotes,
   generateNotesMarkdown,
@@ -35,6 +36,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { s3 } from "@fs/ppaas-common";
 import { sdkStreamMixin } from "@smithy/util-stream";
+import { load as yamlLoad } from "js-yaml";
 import { gzip as zlibGzip } from "node:zlib";
 
 const gzip = promisify(zlibGzip);
@@ -170,6 +172,19 @@ providers:
       expect(result.providers).to.include("sessionData");
     });
 
+    it("should resolve merge keys in endpoints", () => {
+      const yaml = `
+defaults: &defaults
+  method: POST
+  peak_load: 10hps
+endpoints:
+  - <<: *defaults
+    url: https://api.example.com/merged
+`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.endpoints).to.deep.equal(["POST https://api.example.com/merged (10hps)"]);
+    });
+
     it("should handle empty or invalid YAML", () => {
       const result = parseYamlTestConfig("");
       expect(result.endpoints).to.have.length(0);
@@ -281,17 +296,41 @@ providers:
       expect(result.providers).to.have.length(0);
     });
 
-    it("should parse PewPew custom YAML tags like !linear", () => {
+    it("should parse the values of PewPew custom YAML tags !linear, !step and !fixed", () => {
       const yaml = `
 load_pattern:
   - !linear
     from: 0%
     to: 100%
     over: 5m
+  - !step
+    from: 10%
+    to: 50%
+    duration: 2m
+  - !fixed
+    to: 75%
+    over: 1m
+`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.loadPatterns).to.have.length(3);
+      expect(result.loadPatterns[0]).to.deep.equal({ type: "linear", from: "0%", to: "100%", duration: "5m" });
+      expect(result.loadPatterns[1]).to.deep.equal({ type: "step", from: "10%", to: "50%", duration: "2m" });
+      expect(result.loadPatterns[2]).to.deep.equal({ type: "fixed", from: undefined, to: "75%", duration: "1m" });
+    });
+
+    it("should not let a __proto__ key in a tagged block supply inherited values", () => {
+      const yaml = `
+load_pattern:
+  - !linear
+    __proto__:
+      from: 9%
+    to: 100%
+    over: 5m
 `;
       const result = parseYamlTestConfig(yaml);
       expect(result.loadPatterns).to.have.length(1);
-      expect(result.loadPatterns[0].type).to.equal("linear");
+      expect(result.loadPatterns[0].from).to.equal(undefined);
+      expect(result.loadPatterns[0].to).to.equal("100%");
     });
 
     it("should parse scripting configs with provider, logger and body tags", () => {
@@ -332,6 +371,45 @@ endpoints:
       expect(result.endpoints).to.deep.equal(["POST http://127.0.0.1:8080/healthcheck (30hpm)"]);
       expect(result.loadPatterns).to.deep.equal([{ type: "linear", from: "1%", to: "100%", duration: "${v:rampTime}" }]);
       expect(result.providers).to.deep.equal(["sessionId", "localFile", "range", "names"]);
+    });
+
+    it("should keep the tag when a tagged mapping is a merge source", () => {
+      const yaml = `
+ramp: &ramp !linear
+  from: 1%
+  to: 100%
+load_pattern:
+  - <<: *ramp
+`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.loadPatterns).to.deep.equal([{ type: "linear", from: "1%", to: "100%", duration: undefined }]);
+    });
+  });
+
+  describe("PEWPEW_SCHEMA", () => {
+    const parse = (yaml: string): unknown => yamlLoad(yaml, { schema: PEWPEW_SCHEMA });
+
+    it("should parse tagged scalars, sequences and mappings to { tag: value }", () => {
+      expect(parse("body: !str hello\nnames: !list [a, b]\nfile: !file {path: a.csv}")).to.deep.equal({
+        body: { str: "hello" },
+        names: { list: ["a", "b"] },
+        file: { file: { path: "a.csv" } }
+      });
+    });
+
+    it("should parse a bare tag to { tag: {} }", () => {
+      expect(parse("to: !stdout")).to.deep.equal({ to: { stdout: {} } });
+    });
+
+    it("should leave core !! tags alone", () => {
+      expect(parse("a: !!str 123\nb: !!int '5'")).to.deep.equal({ a: "123", b: 5 });
+    });
+
+    it("should merge a tagged mapping as { tag: data }", () => {
+      expect(parse("base: &b !linear {from: 1}\nother:\n  <<: *b\n  to: 2")).to.deep.equal({
+        base: { linear: { from: 1 } },
+        other: { linear: { from: 1 }, to: 2 }
+      });
     });
   });
 

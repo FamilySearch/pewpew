@@ -46,7 +46,6 @@ vi.mock("chart.js", () => {
 
 import { BucketId, DataPoint, ParsedFileEntry } from "../TestResults/model";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import React from "react";
 import { TestResultsCompare } from ".";
 
 const makeBucketId = (method: string, url: string): BucketId => ({ method, url });

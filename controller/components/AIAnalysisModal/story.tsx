@@ -1,7 +1,7 @@
 import { LogLevel, log } from "../../src/log";
 import type { Meta, StoryFn } from "@storybook/react";
 import { ModalObject, useEffectModal } from "../Modal";
-import React, { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { AIAnalysisModal } from ".";
 import { Button } from "../LinkButton";
 import type { ChatMessage } from ".";

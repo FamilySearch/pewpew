@@ -15,9 +15,9 @@ import {
   GetServerSidePropsContext,
   GetServerSidePropsResult
 } from "next";
+import { JSX, useEffect, useState } from "react";
 import { LogLevel, log } from "../src/log";
 import { LogLevel as LogLevelServer, log as logServer } from "@fs/ppaas-common";
-import React, { JSX, useEffect, useState } from "react";
 import axios, { AxiosError, AxiosResponse } from "axios";
 import { formatError, formatPageHref } from "../src/clientutil";
 import Div from "../components/Div";

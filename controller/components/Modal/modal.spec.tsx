@@ -4,7 +4,7 @@ vi.mock("../Headers", () => ({ H3: ({ children }: any) => <h3>{children}</h3> })
 vi.mock("../TestsList", () => ({ TestsList: ({ tests, onClick }: any) => <ul>{tests.map((t: any) => <li key={t.testId} onClick={(e: any) => onClick(e, t)}>{t.testId}</li>)}</ul> }));
 
 import { Modal, ModalObject, TestsListModal } from ".";
-import React, { act, createRef } from "react";
+import { act, createRef } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 describe("Modal", () => {

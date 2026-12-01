@@ -1,6 +1,5 @@
 import { Cell, FlexTable, HtmlTable, HtmlTd, HtmlTh, HtmlTr, Row, SmallCell } from ".";
 import { render, screen } from "@testing-library/react";
-import React from "react";
 
 describe("Table Components", () => {
   describe("FlexTable", () => {

@@ -1,6 +1,5 @@
 import { NotesProvider, VIEW_MODES, useNotesContext } from "./NotesContext";
 import { fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
 
 function TestConsumer () {
   const ctx = useNotesContext();

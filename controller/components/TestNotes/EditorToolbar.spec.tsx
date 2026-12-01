@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import EditorToolbar from "./EditorToolbar";
-import React from "react";
 
 function makeChain () {
   const chain: Record<string, any> = {

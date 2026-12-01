@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
 import { VIEW_MODES, useNotesContext } from "./NotesContext";
+import { useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import EditorToolbar from "./EditorToolbar";
 import MarkdownEditor from "./MarkdownEditor";

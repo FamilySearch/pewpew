@@ -13,7 +13,6 @@ import type {
 } from "next";
 import { LogLevel, log } from "../src/log";
 import { LogLevel as LogLevelServer, log as logServer } from "@fs/ppaas-common";
-import React, { JSX } from "react";
 import { formatError, formatPageHref, getHostUrl } from "../src/clientutil";
 import {
   getLoginApiUrl,
@@ -25,6 +24,7 @@ import {
 } from "../src/authserver";
 import Div from "../components/Div";
 import { H1 } from "../components/Headers";
+import { JSX } from "react";
 import Router from "next/router";
 import { TokenResponse } from "../types";
 import styled from "styled-components";

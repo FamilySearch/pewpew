@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { CORE_SCHEMA, defineMappingTag, mergeTag, load as yamlLoad } from "js-yaml";
 import {
   LoadPatternSummary,
   MonitoringConfig,
@@ -16,7 +17,6 @@ import {
 import { LOCAL_FILE_LOCATION } from "./util";
 import fs from "node:fs/promises";
 import { promisify } from "node:util";
-import yaml from "js-yaml";
 import { gunzip as zlibGunzip } from "node:zlib";
 
 const gunzip = promisify(zlibGunzip);
@@ -303,6 +303,7 @@ function extractProviders (parsed: Record<string, unknown>): string[] {
   return [];
 }
 
+<<<<<<< HEAD
 // Custom YAML schema to handle PewPew tags. Scripting configs tag load patterns (!linear),
 // providers (!file, !response, !list, !range), logger targets (!stdout, !stderr, !file),
 // bodies (!str, !file, !multipart) and declares (!x, !c), so accept any "!tag" on a
@@ -312,14 +313,31 @@ const PEWPEW_YAML_TYPES = (["scalar", "sequence", "mapping"] as const).map(
     kind,
     multi: true,
     construct: (data: unknown, tag?: string) => ({ [(tag || "!").slice(1)]: data ?? {} })
+=======
+// Custom YAML schema to handle PewPew tags like !linear
+const PEWPEW_YAML_TAGS = ["linear", "step", "fixed"].map(
+  (tag) => defineMappingTag<Record<string, unknown>>(`!${tag}`, {
+    // No prototype, so a `__proto__:` key in the YAML is stored as a plain key instead of replacing it
+    create: () => Object.create(null) as Record<string, unknown>,
+    addPair: (carrier, key, value) => {
+      carrier[String(key)] = value;
+      return "";
+    },
+    has: (carrier, key) => Object.prototype.hasOwnProperty.call(carrier, String(key)),
+    keys: (result) => Object.keys(result),
+    get: (result, key) => result[String(key)],
+    finalize: (carrier) => ({ [tag]: carrier }),
+    identify: () => false
+>>>>>>> origin/master
   })
 );
-const PEWPEW_SCHEMA = yaml.DEFAULT_SCHEMA.extend(PEWPEW_YAML_TYPES);
+// js-yaml 5's CORE_SCHEMA leaves out the `<<` merge key that 4.x's DEFAULT_SCHEMA had
+const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, ...PEWPEW_YAML_TAGS);
 
 // Parse YAML test config to extract load test details
 export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {
   try {
-    const parsed = yaml.load(yamlContent, { schema: PEWPEW_SCHEMA }) as Record<string, unknown>;
+    const parsed = yamlLoad(yamlContent, { schema: PEWPEW_SCHEMA }) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") {
       return { endpoints: [], loadPatterns: [], providers: [] };
     }

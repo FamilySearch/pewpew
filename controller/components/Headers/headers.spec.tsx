@@ -1,6 +1,5 @@
 import { H1, H2, H3 } from ".";
 import { render, screen } from "@testing-library/react";
-import React from "react";
 
 describe("Headers Components", () => {
   describe("H1", () => {

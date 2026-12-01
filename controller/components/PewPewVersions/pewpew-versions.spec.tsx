@@ -4,7 +4,6 @@ vi.mock("../Toaster", () => ({ Toaster: ({ message }: any) => <div data-testid="
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { PewPewVersions } from ".";
-import React from "react";
 
 const defaultProps = {
   pewpewVersion: "latest",

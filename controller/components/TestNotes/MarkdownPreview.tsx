@@ -1,7 +1,7 @@
 import { EditorContent, useEditor } from "@tiptap/react";
-import React, { useEffect } from "react";
 import { EditorWrapper } from "./editorStyles";
 import getExtensions from "./tiptapExtensions";
+import { useEffect } from "react";
 
 export default function MarkdownPreview ({ content }: { content: string }) {
   const previewEditor = useEditor({

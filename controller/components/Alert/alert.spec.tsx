@@ -1,6 +1,5 @@
 import { Alert, Danger, Info, Success, Warning } from ".";
 import { render, screen } from "@testing-library/react";
-import React from "react";
 
 describe("Alert Components", () => {
   describe("Alert (base)", () => {

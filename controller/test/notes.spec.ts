@@ -170,6 +170,19 @@ providers:
       expect(result.providers).to.include("sessionData");
     });
 
+    it("should resolve merge keys in endpoints", () => {
+      const yaml = `
+defaults: &defaults
+  method: POST
+  peak_load: 10hps
+endpoints:
+  - <<: *defaults
+    url: https://api.example.com/merged
+`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.endpoints).to.deep.equal(["POST https://api.example.com/merged (10hps)"]);
+    });
+
     it("should handle empty or invalid YAML", () => {
       const result = parseYamlTestConfig("");
       expect(result.endpoints).to.have.length(0);
@@ -281,17 +294,41 @@ providers:
       expect(result.providers).to.have.length(0);
     });
 
-    it("should parse PewPew custom YAML tags like !linear", () => {
+    it("should parse the values of PewPew custom YAML tags !linear, !step and !fixed", () => {
       const yaml = `
 load_pattern:
   - !linear
     from: 0%
     to: 100%
     over: 5m
+  - !step
+    from: 10%
+    to: 50%
+    duration: 2m
+  - !fixed
+    to: 75%
+    over: 1m
+`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.loadPatterns).to.have.length(3);
+      expect(result.loadPatterns[0]).to.deep.equal({ type: "linear", from: "0%", to: "100%", duration: "5m" });
+      expect(result.loadPatterns[1]).to.deep.equal({ type: "step", from: "10%", to: "50%", duration: "2m" });
+      expect(result.loadPatterns[2]).to.deep.equal({ type: "fixed", from: undefined, to: "75%", duration: "1m" });
+    });
+
+    it("should not let a __proto__ key in a tagged block supply inherited values", () => {
+      const yaml = `
+load_pattern:
+  - !linear
+    __proto__:
+      from: 9%
+    to: 100%
+    over: 5m
 `;
       const result = parseYamlTestConfig(yaml);
       expect(result.loadPatterns).to.have.length(1);
-      expect(result.loadPatterns[0].type).to.equal("linear");
+      expect(result.loadPatterns[0].from).to.equal(undefined);
+      expect(result.loadPatterns[0].to).to.equal("100%");
     });
 
     it("should parse scripting configs with provider, logger and body tags", () => {

@@ -260,11 +260,20 @@ endpoints: "not-an-object"
       expect(result.error).to.be.a("string").and.not.include("\n");
     });
 
-    it("should return empty results when YAML parses to a non-object", () => {
+    it("should return an error when YAML parses to a non-object", () => {
       const result = parseYamlTestConfig("42");
       expect(result.endpoints).to.have.length(0);
-      expect(result.error).to.equal(undefined);
+      expect(result.error).to.equal("File is empty or not a YAML mapping");
     });
+
+    // js-yaml itself throws for these, so they already surface through the catch
+    for (const [name, content] of [["an empty file", ""], ["only comments", "# nothing here\n"]]) {
+      it(`should return an error when YAML is ${name}`, () => {
+        const result = parseYamlTestConfig(content);
+        expect(result.endpoints).to.have.length(0);
+        expect(result.error).to.be.a("string").and.match(/input is empty/);
+      });
+    }
 
     it("should handle load_pattern entries that are empty objects", () => {
       const yaml = `
@@ -349,7 +358,9 @@ load_pattern:
       expect(result.endpoints[399]).to.equal("POST http://localhost/399 (5hps)");
     });
 
-    it("should still cap merge keys so a chain of anchors merging each other can't stall the request thread", () => {
+    it("should still cap merge keys so a chain of anchors merging each other can't stall the request thread", function () {
+      // ~1M merge operations, which can exceed Mocha's default 2s timeout under c8 coverage
+      this.timeout(10000);
       // Anchor i merges anchor i-1 and adds one key, so the chain merges about levels^2 / 2 keys in total
       const levels = Math.ceil(Math.sqrt(2 * MAX_TOTAL_MERGE_KEYS)) + 10;
       const anchors = Array.from({ length: levels }, (_, i) => i === 0 ? "a0: &a0 {k0: 0}" : `a${i}: &a${i} {<<: *a${i - 1}, k${i}: ${i}}`);
@@ -363,6 +374,10 @@ load_pattern:
   describe("markdownCodeSpan", () => {
     it("should wrap plain text in single backticks", () => {
       expect(markdownCodeSpan("unknown scalar tag !<!str>")).to.equal("`unknown scalar tag !<!str>`");
+    });
+
+    it("should swap a backtick in the text for ' so the span stays single-backtick", () => {
+      expect(markdownCodeSpan("a`b`c")).to.equal("`a'b'c`");
     });
   });
 
@@ -498,6 +513,16 @@ endpoints:
       const confluence = markdownToConfluence(markdown);
       expect(confluence).to.include("<code>test.yaml</code>");
       expect(confluence).to.match(/<code>tag name cannot contain such characters: x\S{1,6}y \(1:8\)<\/code>/);
+    });
+
+    it("should swap a backtick in a user-uploaded file name for ' in the parse errors section", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlFiles: [{ filename: "a`b.yaml", content: "endpoints: [unclosed" }]
+      });
+      expect(markdown).to.include("- `a'b.yaml`: `");
+      expect(testOverview.parseErrors![0]).to.match(/^a`b\.yaml: /);
     });
 
     it("should not add a parse errors section when every file parses", () => {

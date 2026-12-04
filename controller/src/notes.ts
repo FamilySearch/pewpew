@@ -344,7 +344,8 @@ export function parseYamlTestConfig (yamlContent: string): ParsedYamlTestConfig 
       maxTotalMergeKeys: MAX_TOTAL_MERGE_KEYS
     }) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") {
-      return { endpoints: [], loadPatterns: [], providers: [] };
+      // Without an error, an empty or non-mapping file looks the same as a config with no endpoints
+      return { endpoints: [], loadPatterns: [], providers: [], error: "File is empty or not a YAML mapping" };
     }
 
     return {
@@ -360,9 +361,10 @@ export function parseYamlTestConfig (yamlContent: string): ParsedYamlTestConfig 
   }
 }
 
-// Spans stay single-backtick because markdownToConfluence only parses those, so the text must not contain a backtick
+// Spans stay single-backtick because markdownToConfluence only parses those, so any backtick in the text
+// (a user-uploaded file name, or characters js-yaml echoes into a reason) is swapped for '
 export function markdownCodeSpan (text: string): string {
-  return `\`${text}\``;
+  return `\`${text.replaceAll("`", "'")}\``;
 }
 
 function formatLoadPatterns (loadPatterns: LoadPatternSummary[]): string {
@@ -437,10 +439,8 @@ export function generateNotesMarkdown ({
   // Without this, a file that failed to parse looks the same as a config with no endpoints
   // Code spans, because js-yaml reasons like `unknown scalar tag !<!str>` would otherwise render as raw HTML
   const parseErrorsSection = parseFailures.length > 0
-    // File names can't contain a backtick (fixed paths, createTestId allows only letters, numbers and dashes),
-    // but js-yaml echoes an invalid tag's characters into the reason, so swap any backtick there for '
     ? "### YAML Parse Errors\n" + parseFailures.map(({ filename, error }) =>
-      `- ${markdownCodeSpan(filename)}: ${markdownCodeSpan(error.replaceAll("`", "'"))}`).join("\n") + "\n\n"
+      `- ${markdownCodeSpan(filename)}: ${markdownCodeSpan(error)}`).join("\n") + "\n\n"
     : "";
   const markdown = `# Performance Test Notes: ${yamlFile}
 

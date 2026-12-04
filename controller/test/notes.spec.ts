@@ -364,15 +364,6 @@ load_pattern:
     it("should wrap plain text in single backticks", () => {
       expect(markdownCodeSpan("unknown scalar tag !<!str>")).to.equal("`unknown scalar tag !<!str>`");
     });
-
-    it("should use a fence longer than any backtick run inside the text", () => {
-      expect(markdownCodeSpan("a `b` c")).to.equal("``a `b` c``");
-      expect(markdownCodeSpan("a ``b`` c")).to.equal("```a ``b`` c```");
-    });
-
-    it("should pad text that starts or ends with a backtick", () => {
-      expect(markdownCodeSpan("`x")).to.equal("`` `x ``");
-    });
   });
 
   describe("generateNotesMarkdown", () => {
@@ -493,6 +484,20 @@ endpoints:
       });
       expect(testOverview.parseErrors![0]).to.match(/^test\.yaml: unknown scalar tag !<!str>/);
       expect(markdown).to.match(/- `test\.yaml`: `unknown scalar tag !<!str>[^`\n]*`\n/);
+    });
+
+    it("should swap a backtick in the parse error for ' so the markdown keeps single-backtick spans", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlContent: "a: !x`y z\n"
+      });
+      expect(markdown).to.include("- `test.yaml`: `tag name cannot contain such characters: x'y (1:8)`\n");
+      expect(testOverview.parseErrors![0]).to.include("x`y");
+      // Each span converts whole, so the Confluence export doesn't split the reason into fragments
+      const confluence = markdownToConfluence(markdown);
+      expect(confluence).to.include("<code>test.yaml</code>");
+      expect(confluence).to.match(/<code>tag name cannot contain such characters: x\S{1,6}y \(1:8\)<\/code>/);
     });
 
     it("should not add a parse errors section when every file parses", () => {

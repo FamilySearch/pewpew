@@ -360,12 +360,9 @@ export function parseYamlTestConfig (yamlContent: string): ParsedYamlTestConfig 
   }
 }
 
-// Wrap text in an inline code span whose fence is longer than any backtick run inside it (CommonMark)
+// Spans stay single-backtick because markdownToConfluence only parses those, so the text must not contain a backtick
 export function markdownCodeSpan (text: string): string {
-  const longestRun = Math.max(0, ...(text.match(/`+/g) || []).map((run) => run.length));
-  const fence = "`".repeat(longestRun + 1);
-  const padding = text.startsWith("`") || text.endsWith("`") ? " " : "";
-  return `${fence}${padding}${text}${padding}${fence}`;
+  return `\`${text}\``;
 }
 
 function formatLoadPatterns (loadPatterns: LoadPatternSummary[]): string {
@@ -440,7 +437,10 @@ export function generateNotesMarkdown ({
   // Without this, a file that failed to parse looks the same as a config with no endpoints
   // Code spans, because js-yaml reasons like `unknown scalar tag !<!str>` would otherwise render as raw HTML
   const parseErrorsSection = parseFailures.length > 0
-    ? "### YAML Parse Errors\n" + parseFailures.map(({ filename, error }) => `- ${markdownCodeSpan(filename)}: ${markdownCodeSpan(error)}`).join("\n") + "\n\n"
+    // File names can't contain a backtick (fixed paths, createTestId allows only letters, numbers and dashes),
+    // but js-yaml echoes an invalid tag's characters into the reason, so swap any backtick there for '
+    ? "### YAML Parse Errors\n" + parseFailures.map(({ filename, error }) =>
+      `- ${markdownCodeSpan(filename)}: ${markdownCodeSpan(error.replaceAll("`", "'"))}`).join("\n") + "\n\n"
     : "";
   const markdown = `# Performance Test Notes: ${yamlFile}
 

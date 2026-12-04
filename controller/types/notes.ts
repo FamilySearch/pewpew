@@ -15,6 +15,8 @@ export interface TestOverviewData {
   duration?: string;
   peakLoad?: string;
   providers?: string[];
+  /** One "filename: reason" entry per YAML file that could not be parsed */
+  parseErrors?: string[];
   testStatus?: string;
   startTime?: number;
   endTime?: number;
@@ -53,4 +55,9 @@ export interface NotesSearchResult {
   dateString: string;
   s3Folder: string;
   metadata?: NotesMetadata;
+}
+
+export interface YamlFileContent {
+  filename: string;
+  content: string;
 }

@@ -1,6 +1,6 @@
 import { LogLevel, log, util } from "@fs/ppaas-common";
 import { createWriteStream, promises as fs } from "fs";
-import { getHostname, pipeChildOutput } from "../src/util/util.js";
+import { getHostname, pipeChildOutput, waitForStreamsClosed } from "../src/util/util.js";
 import { Writable } from "stream";
 import { expect } from "chai";
 import { join } from "path";
@@ -52,7 +52,10 @@ describe("Util", () => {
       ]);
       let timer: NodeJS.Timeout | undefined;
       const timeout = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("output never finished: child close or destination finish did not fire")), 5000);
+        timer = setTimeout(() => {
+          child.kill(); // Don't leave a child blocked on a full pipe behind
+          reject(new Error("output never finished: child close or destination finish did not fire"));
+        }, 5000);
       });
       return Promise.race([done, timeout]).finally(() => clearTimeout(timer));
     };
@@ -75,21 +78,26 @@ describe("Util", () => {
       }
     });
 
-    it("should append a restarted child's output to the same files", async () => {
-      // restartOnFailure opens new append-mode streams on the same files for each run
+    it("should keep a restarted child's output in order when the restart only waits for the files to close", async () => {
+      // Like the agent's restartOnFailure loop: the next run starts once the previous child exits and its files close,
+      // not once its output is known to be flushed. New append-mode streams on the same files for each run
       const directory = await fs.mkdtemp(join(tmpdir(), "pipechildoutput-"));
       try {
         const stdoutFile = join(directory, "stdout.log");
         const stderrFile = join(directory, "stderr.log");
+        let previous: Writable[] = [];
         for (const fill of ["a", "b"]) {
+          expect(await waitForStreamsClosed(previous, 5000), `run ${fill}: previous files should close`).to.equal(true);
           const destinations = {
             stdout: createWriteStream(stdoutFile, { flags: "a" }),
             stderr: createWriteStream(stderrFile, { flags: "a" })
           };
+          previous = [destinations.stdout, destinations.stderr];
           const child = spawnWriter(fill);
           pipeChildOutput(child, destinations);
-          await waitForOutput(child, [destinations.stdout, destinations.stderr]);
+          await new Promise<void>((resolve) => child.once("exit", () => resolve()));
         }
+        expect(await waitForStreamsClosed(previous, 5000), "last run's files should close").to.equal(true);
         const expected = "a".repeat(OUTPUT_BYTES) + "b".repeat(OUTPUT_BYTES);
         for (const file of [stdoutFile, stderrFile]) {
           const contents = await fs.readFile(file, "utf8");
@@ -98,6 +106,32 @@ describe("Util", () => {
         }
       } finally {
         await fs.rm(directory, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("waitForStreamsClosed", () => {
+    it("should resolve true once every stream closes", async () => {
+      const streams = [new Writable({ write (_chunk, _encoding, callback) { callback(); } }), new Writable({ write (_chunk, _encoding, callback) { callback(); } })];
+      const waiting = waitForStreamsClosed(streams, 5000);
+      streams.forEach((stream) => stream.end("done"));
+      expect(await waiting).to.equal(true);
+    });
+
+    it("should resolve true right away for streams that already closed or for none", async () => {
+      const stream = new Writable({ write (_chunk, _encoding, callback) { callback(); } });
+      stream.end();
+      await new Promise<void>((resolve) => stream.once("close", () => resolve()));
+      expect(await waitForStreamsClosed([stream], 5000)).to.equal(true);
+      expect(await waitForStreamsClosed([], 5000)).to.equal(true);
+    });
+
+    it("should resolve false when a stream doesn't close before the timeout", async () => {
+      const neverEnded = new Writable({ write (_chunk, _encoding, callback) { callback(); } });
+      try {
+        expect(await waitForStreamsClosed([neverEnded], 50)).to.equal(false);
+      } finally {
+        neverEnded.destroy();
       }
     });
   });

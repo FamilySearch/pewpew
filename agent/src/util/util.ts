@@ -37,3 +37,23 @@ function pipeWhenOpen (source: Readable | null, destination: Writable): void {
     source.pipe(destination);
   }
 }
+
+/**
+ * Waits for every stream to emit "close" (or to have closed already). Resolves true when they all closed,
+ * or false if timeoutMs passes first, so a stalled pipe can't block the caller forever.
+ */
+export async function waitForStreamsClosed (streams: Writable[], timeoutMs: number): Promise<boolean> {
+  const closed = Promise.all(streams.map((stream) => stream.closed
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => stream.once("close", () => resolve()))
+  )).then(() => true);
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  try {
+    return await Promise.race([closed, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

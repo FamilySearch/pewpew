@@ -13,6 +13,7 @@ import {
   getPewPewNotes,
   isNotesSection,
   makeTempDirectory,
+  markdownCodeSpan,
   markdownToConfluence,
   parseYamlTestConfig,
   saveNotesMetadata,
@@ -359,6 +360,21 @@ load_pattern:
     });
   });
 
+  describe("markdownCodeSpan", () => {
+    it("should wrap plain text in single backticks", () => {
+      expect(markdownCodeSpan("unknown scalar tag !<!str>")).to.equal("`unknown scalar tag !<!str>`");
+    });
+
+    it("should use a fence longer than any backtick run inside the text", () => {
+      expect(markdownCodeSpan("a `b` c")).to.equal("``a `b` c``");
+      expect(markdownCodeSpan("a ``b`` c")).to.equal("```a ``b`` c```");
+    });
+
+    it("should pad text that starts or ends with a backtick", () => {
+      expect(markdownCodeSpan("`x")).to.equal("`` `x ``");
+    });
+  });
+
   describe("generateNotesMarkdown", () => {
     it("should generate markdown with test overview", () => {
       const { markdown, testOverview } = generateNotesMarkdown({
@@ -453,7 +469,7 @@ endpoints:
       expect(testOverview.parseErrors).to.have.length(1);
       expect(testOverview.parseErrors![0]).to.match(/^broken\.yaml: .*duplicate/i);
       expect(testOverview.parseErrors![0]).to.not.include("\n");
-      expect(markdown).to.include("### YAML Parse Errors\n- broken.yaml: ");
+      expect(markdown).to.include("### YAML Parse Errors\n- `broken.yaml`: `");
     });
 
     it("should name the test's yamlFile when a single yamlContent fails to parse", () => {
@@ -467,6 +483,16 @@ endpoints:
       expect(testOverview.parseErrors![0]).to.match(/^test\.yaml: /);
       expect(markdown).to.include("### YAML Parse Errors");
       expect(markdown).to.include("- No endpoints extracted");
+    });
+
+    it("should put the parse error in a code span so a tag like !<!str> is not read as HTML", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlContent: "endpoints:\n  - url: https://api.example.com/\n    body: !str \"\"\n"
+      });
+      expect(testOverview.parseErrors![0]).to.match(/^test\.yaml: unknown scalar tag !<!str>/);
+      expect(markdown).to.match(/- `test\.yaml`: `unknown scalar tag !<!str>[^`\n]*`\n/);
     });
 
     it("should not add a parse errors section when every file parses", () => {

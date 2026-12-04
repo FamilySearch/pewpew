@@ -360,6 +360,14 @@ export function parseYamlTestConfig (yamlContent: string): ParsedYamlTestConfig 
   }
 }
 
+// Wrap text in an inline code span whose fence is longer than any backtick run inside it (CommonMark)
+export function markdownCodeSpan (text: string): string {
+  const longestRun = Math.max(0, ...(text.match(/`+/g) || []).map((run) => run.length));
+  const fence = "`".repeat(longestRun + 1);
+  const padding = text.startsWith("`") || text.endsWith("`") ? " " : "";
+  return `${fence}${padding}${text}${padding}${fence}`;
+}
+
 function formatLoadPatterns (loadPatterns: LoadPatternSummary[]): string {
   if (loadPatterns.length === 0) { return "- No load patterns defined"; }
   return loadPatterns.map((p) => {
@@ -391,14 +399,14 @@ export function generateNotesMarkdown ({
   let loadPatterns: LoadPatternSummary[] = [];
   let providers: string[] = [];
 
-  const parseErrors: string[] = [];
+  const parseFailures: { filename: string; error: string }[] = [];
 
   // Support both single yamlContent and multiple yamlFiles
   const filesToParse = yamlFiles || (yamlContent ? [{ filename: yamlFile, content: yamlContent }] : []);
   for (const { filename, content } of filesToParse) {
     const parsed = parseYamlTestConfig(content);
     if (parsed.error) {
-      parseErrors.push(`${filename}: ${parsed.error}`);
+      parseFailures.push({ filename, error: parsed.error });
     }
     endpoints = endpoints.concat(parsed.endpoints);
     loadPatterns = loadPatterns.concat(parsed.loadPatterns);
@@ -410,7 +418,7 @@ export function generateNotesMarkdown ({
     endpoints,
     loadPatterns,
     providers: providers.length > 0 ? providers : undefined,
-    parseErrors: parseErrors.length > 0 ? parseErrors : undefined,
+    parseErrors: parseFailures.length > 0 ? parseFailures.map(({ filename, error }) => `${filename}: ${error}`) : undefined,
     testStatus: testData?.status === undefined ? undefined : String(testData.status),
     startTime: testData?.startTime,
     endTime: testData?.endTime,
@@ -430,8 +438,9 @@ export function generateNotesMarkdown ({
   const providersList = providers.map((p) => "- " + p).join("\n");
   const providersSection = providers.length > 0 ? "### Providers\n" + providersList + "\n" : "";
   // Without this, a file that failed to parse looks the same as a config with no endpoints
-  const parseErrorsSection = parseErrors.length > 0
-    ? "### YAML Parse Errors\n" + parseErrors.map((e) => "- " + e).join("\n") + "\n\n"
+  // Code spans, because js-yaml reasons like `unknown scalar tag !<!str>` would otherwise render as raw HTML
+  const parseErrorsSection = parseFailures.length > 0
+    ? "### YAML Parse Errors\n" + parseFailures.map(({ filename, error }) => `- ${markdownCodeSpan(filename)}: ${markdownCodeSpan(error)}`).join("\n") + "\n\n"
     : "";
   const markdown = `# Performance Test Notes: ${yamlFile}
 

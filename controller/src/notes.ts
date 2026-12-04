@@ -6,7 +6,8 @@ import {
   NotesMetadata,
   NotesSearchResult,
   TestData,
-  TestOverviewData
+  TestOverviewData,
+  YamlFileContent
 } from "../types";
 import {
   LogLevel,
@@ -324,8 +325,16 @@ const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, ...PEWPEW_YAML_TAGS);
 // About 10x the largest realistic config (thousands of endpoints x ~25 shared keys)
 export const MAX_TOTAL_MERGE_KEYS = 1_000_000;
 
+export interface ParsedYamlTestConfig {
+  endpoints: string[];
+  loadPatterns: LoadPatternSummary[];
+  providers: string[];
+  /** First line of the parser's error when the YAML could not be parsed, so callers can say why the summary is empty */
+  error?: string;
+}
+
 // Parse YAML test config to extract load test details
-export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {
+export function parseYamlTestConfig (yamlContent: string): ParsedYamlTestConfig {
   try {
     const parsed = yamlLoad(yamlContent, {
       schema: PEWPEW_SCHEMA,
@@ -345,7 +354,9 @@ export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]
     };
   } catch (error) {
     log("Error parsing YAML for notes template", LogLevel.WARN, error);
-    return { endpoints: [], loadPatterns: [], providers: [] };
+    // js-yaml appends a multi-line source excerpt; the first line has the reason and position
+    const message = error instanceof Error ? error.message : String(error);
+    return { endpoints: [], loadPatterns: [], providers: [], error: message.split("\n")[0].trim() };
   }
 }
 
@@ -365,23 +376,30 @@ export function generateNotesMarkdown ({
   dateString,
   testData,
   yamlContent,
-  yamlContents
+  yamlFiles
 }: {
   yamlFile: string;
   dateString: string;
   testData?: TestData;
+  /** A single YAML config, reported under the yamlFile name */
   yamlContent?: string;
-  yamlContents?: string[];
+  /** Every YAML file in the test folder, named so a parse error can say which file failed */
+  yamlFiles?: YamlFileContent[];
 }): { markdown: string; testOverview: TestOverviewData } {
   const monitoring = getMonitoringConfig();
   let endpoints: string[] = [];
   let loadPatterns: LoadPatternSummary[] = [];
   let providers: string[] = [];
 
-  // Support both single yamlContent and multiple yamlContents
-  const contentsToParse = yamlContents || (yamlContent ? [yamlContent] : []);
-  for (const content of contentsToParse) {
+  const parseErrors: string[] = [];
+
+  // Support both single yamlContent and multiple yamlFiles
+  const filesToParse = yamlFiles || (yamlContent ? [{ filename: yamlFile, content: yamlContent }] : []);
+  for (const { filename, content } of filesToParse) {
     const parsed = parseYamlTestConfig(content);
+    if (parsed.error) {
+      parseErrors.push(`${filename}: ${parsed.error}`);
+    }
     endpoints = endpoints.concat(parsed.endpoints);
     loadPatterns = loadPatterns.concat(parsed.loadPatterns);
     providers = providers.concat(parsed.providers);
@@ -392,6 +410,7 @@ export function generateNotesMarkdown ({
     endpoints,
     loadPatterns,
     providers: providers.length > 0 ? providers : undefined,
+    parseErrors: parseErrors.length > 0 ? parseErrors : undefined,
     testStatus: testData?.status === undefined ? undefined : String(testData.status),
     startTime: testData?.startTime,
     endTime: testData?.endTime,
@@ -410,6 +429,10 @@ export function generateNotesMarkdown ({
   const endpointsList = endpoints.length > 0 ? endpoints.map((e) => `- ${e}`).join("\n") : "- No endpoints extracted";
   const providersList = providers.map((p) => "- " + p).join("\n");
   const providersSection = providers.length > 0 ? "### Providers\n" + providersList + "\n" : "";
+  // Without this, a file that failed to parse looks the same as a config with no endpoints
+  const parseErrorsSection = parseErrors.length > 0
+    ? "### YAML Parse Errors\n" + parseErrors.map((e) => "- " + e).join("\n") + "\n\n"
+    : "";
   const markdown = `# Performance Test Notes: ${yamlFile}
 
 ## Test Overview
@@ -422,7 +445,7 @@ export function generateNotesMarkdown ({
 | Duration | ${testOverview.duration || "N/A"} |
 | PewPew Version | ${testData?.version || "N/A"} |
 
-### Endpoints
+${parseErrorsSection}### Endpoints
 ${endpointsList}
 
 ### Load Patterns

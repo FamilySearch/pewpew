@@ -256,11 +256,13 @@ endpoints: "not-an-object"
       expect(result.endpoints).to.have.length(0);
       expect(result.loadPatterns).to.have.length(0);
       expect(result.providers).to.have.length(0);
+      expect(result.error).to.be.a("string").and.not.include("\n");
     });
 
     it("should return empty results when YAML parses to a non-object", () => {
       const result = parseYamlTestConfig("42");
       expect(result.endpoints).to.have.length(0);
+      expect(result.error).to.equal(undefined);
     });
 
     it("should handle load_pattern entries that are empty objects", () => {
@@ -353,6 +355,7 @@ load_pattern:
       const yaml = `${anchors.join("\n")}\nendpoints:\n  - url: http://localhost/\n`;
       const result = parseYamlTestConfig(yaml);
       expect(result.endpoints).to.have.length(0);
+      expect(result.error).to.match(/maxTotalMergeKeys/);
     });
   });
 
@@ -410,7 +413,7 @@ load_pattern:
       expect(markdown).to.include("linear");
     });
 
-    it("should support multiple yamlContents", () => {
+    it("should support multiple yamlFiles", () => {
       const yaml1 = `
 endpoints:
   search:
@@ -424,9 +427,56 @@ endpoints:
       const { testOverview } = generateNotesMarkdown({
         yamlFile: "test.yaml",
         dateString: "20260101T120000000",
-        yamlContents: [yaml1, yaml2]
+        yamlFiles: [{ filename: "test.yaml", content: yaml1 }, { filename: "other.yaml", content: yaml2 }]
       });
       expect(testOverview.endpoints).to.have.length(2);
+      expect(testOverview.parseErrors).to.equal(undefined);
+    });
+
+    it("should name each YAML file that failed to parse and keep the others", () => {
+      const good = `
+endpoints:
+  search:
+    url: https://api.example.com/search
+`;
+      const bad = `
+endpoints:
+  - url: https://api.example.com/a
+    url: https://api.example.com/b
+`;
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlFiles: [{ filename: "test.yaml", content: good }, { filename: "broken.yaml", content: bad }]
+      });
+      expect(testOverview.endpoints).to.deep.equal(["search: https://api.example.com/search"]);
+      expect(testOverview.parseErrors).to.have.length(1);
+      expect(testOverview.parseErrors![0]).to.match(/^broken\.yaml: .*duplicate/i);
+      expect(testOverview.parseErrors![0]).to.not.include("\n");
+      expect(markdown).to.include("### YAML Parse Errors\n- broken.yaml: ");
+    });
+
+    it("should name the test's yamlFile when a single yamlContent fails to parse", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlContent: "endpoints: [unclosed"
+      });
+      expect(testOverview.endpoints).to.have.length(0);
+      expect(testOverview.parseErrors).to.have.length(1);
+      expect(testOverview.parseErrors![0]).to.match(/^test\.yaml: /);
+      expect(markdown).to.include("### YAML Parse Errors");
+      expect(markdown).to.include("- No endpoints extracted");
+    });
+
+    it("should not add a parse errors section when every file parses", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlContent: "endpoints:\n  - url: https://api.example.com/search\n"
+      });
+      expect(testOverview.parseErrors).to.equal(undefined);
+      expect(markdown).to.not.include("YAML Parse Errors");
     });
 
     it("should calculate seconds-only duration for short tests", () => {

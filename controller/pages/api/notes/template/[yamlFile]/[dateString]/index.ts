@@ -1,4 +1,4 @@
-import { AuthPermission, TestData, TestDataResponse } from "../../../../../../types";
+import { AuthPermission, TestData, TestDataResponse, YamlFileContent } from "../../../../../../types";
 import { LogLevel, PpaasS3File, log } from "@fs/ppaas-common";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { generateNotesMarkdown, makeTempDirectory, validateNotesParams } from "../../../../../../src/notes";
@@ -45,7 +45,7 @@ export default async function handler (req: NextApiRequest, res: NextApiResponse
 
     // Try to get YAML content from S3 (merge all yaml files)
     // Download into a per-request directory so concurrent requests can't overwrite each other's files
-    const yamlContents: string[] = [];
+    const yamlFiles: YamlFileContent[] = [];
     let localDirectory: string | undefined;
     try {
       localDirectory = await makeTempDirectory("notes-template-");
@@ -55,7 +55,7 @@ export default async function handler (req: NextApiRequest, res: NextApiResponse
         try {
           await yf.download();
           const content = await readFile(path.join(localDirectory, yf.filename), "utf-8");
-          yamlContents.push(content);
+          yamlFiles.push({ filename: yf.filename, content });
         } catch (error) {
           log(`Could not load YAML file ${yf.filename} for template: ${s3Folder}`, LogLevel.DEBUG, error);
         }
@@ -70,7 +70,7 @@ export default async function handler (req: NextApiRequest, res: NextApiResponse
     }
 
     const { markdown, testOverview } = generateNotesMarkdown({
-      yamlFile, dateString, testData, yamlContents: yamlContents.length > 0 ? yamlContents : undefined
+      yamlFile, dateString, testData, yamlFiles: yamlFiles.length > 0 ? yamlFiles : undefined
     });
 
     res.status(200).json({ markdown, metadata: testOverview });

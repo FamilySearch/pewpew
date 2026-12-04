@@ -1,5 +1,7 @@
+import { CORE_SCHEMA, mergeTag, load as yamlLoad } from "js-yaml";
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, _Object as S3Object } from "@aws-sdk/client-s3";
 import {
+  MAX_TOTAL_MERGE_KEYS,
   NOTES_SECTIONS,
   buildNotesMetadata,
   deletePewPewNotes,
@@ -11,6 +13,7 @@ import {
   getPewPewNotes,
   isNotesSection,
   makeTempDirectory,
+  markdownCodeSpan,
   markdownToConfluence,
   parseYamlTestConfig,
   saveNotesMetadata,
@@ -254,12 +257,23 @@ endpoints: "not-an-object"
       expect(result.endpoints).to.have.length(0);
       expect(result.loadPatterns).to.have.length(0);
       expect(result.providers).to.have.length(0);
+      expect(result.error).to.be.a("string").and.not.include("\n");
     });
 
-    it("should return empty results when YAML parses to a non-object", () => {
+    it("should return an error when YAML parses to a non-object", () => {
       const result = parseYamlTestConfig("42");
       expect(result.endpoints).to.have.length(0);
+      expect(result.error).to.equal("File is empty or not a YAML mapping");
     });
+
+    // js-yaml itself throws for these, so they already surface through the catch
+    for (const [name, content] of [["an empty file", ""], ["only comments", "# nothing here\n"]]) {
+      it(`should return an error when YAML is ${name}`, () => {
+        const result = parseYamlTestConfig(content);
+        expect(result.endpoints).to.have.length(0);
+        expect(result.error).to.be.a("string").and.match(/input is empty/);
+      });
+    }
 
     it("should handle load_pattern entries that are empty objects", () => {
       const yaml = `
@@ -330,6 +344,41 @@ load_pattern:
       expect(result.loadPatterns[0].from).to.equal(undefined);
       expect(result.loadPatterns[0].to).to.equal("100%");
     });
+
+    it("should parse every endpoint when many endpoints merge a shared anchor past js-yaml's default merge-key cap", () => {
+      // Each `<<` merge counts as 1 key plus the 25 it copies: 400 x 26 = 10400, over js-yaml 5's default of 10000
+      const anchorKeys = ["  method: POST", "  peak_load: 5hps", ...Array.from({ length: 23 }, (_, i) => `  header${i}: value${i}`)].join("\n");
+      const endpoints = Array.from({ length: 400 }, (_, i) => `  - <<: *defaults\n    url: http://localhost/${i}`).join("\n");
+      const yaml = `defaults: &defaults\n${anchorKeys}\nendpoints:\n${endpoints}\n`;
+      // Prove the fixture is over js-yaml's default cap, so this test fails if the raised cap is removed
+      expect(() => yamlLoad(yaml, { schema: CORE_SCHEMA.withTags(mergeTag) })).to.throw(/maxTotalMergeKeys/);
+      const result = parseYamlTestConfig(yaml);
+      expect(result.endpoints).to.have.length(400);
+      expect(result.endpoints[0]).to.equal("POST http://localhost/0 (5hps)");
+      expect(result.endpoints[399]).to.equal("POST http://localhost/399 (5hps)");
+    });
+
+    it("should still cap merge keys so a chain of anchors merging each other can't stall the request thread", function () {
+      // ~1M merge operations, which can exceed Mocha's default 2s timeout under c8 coverage
+      this.timeout(10000);
+      // Anchor i merges anchor i-1 and adds one key, so the chain merges about levels^2 / 2 keys in total
+      const levels = Math.ceil(Math.sqrt(2 * MAX_TOTAL_MERGE_KEYS)) + 10;
+      const anchors = Array.from({ length: levels }, (_, i) => i === 0 ? "a0: &a0 {k0: 0}" : `a${i}: &a${i} {<<: *a${i - 1}, k${i}: ${i}}`);
+      const yaml = `${anchors.join("\n")}\nendpoints:\n  - url: http://localhost/\n`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.endpoints).to.have.length(0);
+      expect(result.error).to.match(/maxTotalMergeKeys/);
+    });
+  });
+
+  describe("markdownCodeSpan", () => {
+    it("should wrap plain text in single backticks", () => {
+      expect(markdownCodeSpan("unknown scalar tag !<!str>")).to.equal("`unknown scalar tag !<!str>`");
+    });
+
+    it("should swap a backtick in the text for ' so the span stays single-backtick", () => {
+      expect(markdownCodeSpan("a`b`c")).to.equal("`a'b'c`");
+    });
   });
 
   describe("generateNotesMarkdown", () => {
@@ -386,7 +435,7 @@ load_pattern:
       expect(markdown).to.include("linear");
     });
 
-    it("should support multiple yamlContents", () => {
+    it("should support multiple yamlFiles", () => {
       const yaml1 = `
 endpoints:
   search:
@@ -400,9 +449,90 @@ endpoints:
       const { testOverview } = generateNotesMarkdown({
         yamlFile: "test.yaml",
         dateString: "20260101T120000000",
-        yamlContents: [yaml1, yaml2]
+        yamlFiles: [{ filename: "test.yaml", content: yaml1 }, { filename: "other.yaml", content: yaml2 }]
       });
       expect(testOverview.endpoints).to.have.length(2);
+      expect(testOverview.parseErrors).to.equal(undefined);
+    });
+
+    it("should name each YAML file that failed to parse and keep the others", () => {
+      const good = `
+endpoints:
+  search:
+    url: https://api.example.com/search
+`;
+      const bad = `
+endpoints:
+  - url: https://api.example.com/a
+    url: https://api.example.com/b
+`;
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlFiles: [{ filename: "test.yaml", content: good }, { filename: "broken.yaml", content: bad }]
+      });
+      expect(testOverview.endpoints).to.deep.equal(["search: https://api.example.com/search"]);
+      expect(testOverview.parseErrors).to.have.length(1);
+      expect(testOverview.parseErrors![0]).to.match(/^broken\.yaml: .*duplicate/i);
+      expect(testOverview.parseErrors![0]).to.not.include("\n");
+      expect(markdown).to.include("### YAML Parse Errors\n- `broken.yaml`: `");
+    });
+
+    it("should name the test's yamlFile when a single yamlContent fails to parse", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlContent: "endpoints: [unclosed"
+      });
+      expect(testOverview.endpoints).to.have.length(0);
+      expect(testOverview.parseErrors).to.have.length(1);
+      expect(testOverview.parseErrors![0]).to.match(/^test\.yaml: /);
+      expect(markdown).to.include("### YAML Parse Errors");
+      expect(markdown).to.include("- No endpoints extracted");
+    });
+
+    it("should put the parse error in a code span so a tag like !<!str> is not read as HTML", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlContent: "endpoints:\n  - url: https://api.example.com/\n    body: !str \"\"\n"
+      });
+      expect(testOverview.parseErrors![0]).to.match(/^test\.yaml: unknown scalar tag !<!str>/);
+      expect(markdown).to.match(/- `test\.yaml`: `unknown scalar tag !<!str>[^`\n]*`\n/);
+    });
+
+    it("should swap a backtick in the parse error for ' so the markdown keeps single-backtick spans", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlContent: "a: !x`y z\n"
+      });
+      expect(markdown).to.include("- `test.yaml`: `tag name cannot contain such characters: x'y (1:8)`\n");
+      expect(testOverview.parseErrors![0]).to.include("x`y");
+      // Each span converts whole, so the Confluence export doesn't split the reason into fragments
+      const confluence = markdownToConfluence(markdown);
+      expect(confluence).to.include("<code>test.yaml</code>");
+      expect(confluence).to.match(/<code>tag name cannot contain such characters: x\S{1,6}y \(1:8\)<\/code>/);
+    });
+
+    it("should swap a backtick in a user-uploaded file name for ' in the parse errors section", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlFiles: [{ filename: "a`b.yaml", content: "endpoints: [unclosed" }]
+      });
+      expect(markdown).to.include("- `a'b.yaml`: `");
+      expect(testOverview.parseErrors![0]).to.match(/^a`b\.yaml: /);
+    });
+
+    it("should not add a parse errors section when every file parses", () => {
+      const { markdown, testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlContent: "endpoints:\n  - url: https://api.example.com/search\n"
+      });
+      expect(testOverview.parseErrors).to.equal(undefined);
+      expect(markdown).to.not.include("YAML Parse Errors");
     });
 
     it("should calculate seconds-only duration for short tests", () => {

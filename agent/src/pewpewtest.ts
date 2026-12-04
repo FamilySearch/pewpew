@@ -22,8 +22,8 @@ import {
   util
 } from "@fs/ppaas-common";
 import { WriteStream, createWriteStream } from "fs";
+import { getHostname, pipeChildOutput } from "./util/util.js";
 import fs from "fs/promises";
-import { getHostname } from "./util/util.js";
 import { join as pathJoin } from "path";
 import { platform } from "os";
 import { rimraf } from "rimraf";
@@ -550,17 +550,13 @@ export class PewPewTest {
             }
 
             this.pewpewProcess = undefined;
-            try { // Close the streams
-              pewpewOutStream.end();
-              pewpewErrorStream.end();
-            } catch (error) {
-              this.log("stream.end() failed for pewpew out or error write file stream", LogLevel.ERROR, error);
-            }
+            // Don't end pewpewOutStream/pewpewErrorStream here. "exit" can fire before stdout/stderr reach EOF, and
+            // ending them early truncates the log and throws ERR_STREAM_WRITE_AFTER_END on the last piped write.
+            // pipe() ends each file stream when its source ends. A restart opens new streams in append mode.
           });
           this.pewpewProcess = pewpewProcess;
-          // Wait for open events
-          pewpewOutStream.on("open", () => pewpewProcess.stdout.pipe(pewpewOutStream)); // To Splunk and S3
-          pewpewErrorStream.on("open", () => pewpewProcess.stderr.pipe(pewpewErrorStream)); // To Splunk and S3
+          // To Splunk and S3. pipe() ends both files once pewpew's stdout and stderr are drained
+          pipeChildOutput(pewpewProcess, { stdout: pewpewOutStream, stderr: pewpewErrorStream });
           // We want pewpew to die if we die. It's better to restart the test than to have an orphaned process that isn't being uploaded to s3
           // pewpewProcess.unref(); // Allows the parent (this) to exit without waiting for pewpew to exit
           this.log(`Removing Start Test Message from queue ${this.testMessage.receiptHandle}`, LogLevel.DEBUG);

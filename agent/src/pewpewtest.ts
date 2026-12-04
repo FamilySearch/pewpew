@@ -475,6 +475,9 @@ export class PewPewTest {
         if (previousOutputStreams.length > 0 && !await waitForStreamsClosed(previousOutputStreams, PREVIOUS_OUTPUT_CLOSE_TIMEOUT_MS)) {
           this.log(`Previous pewpew output files did not close within ${PREVIOUS_OUTPUT_CLOSE_TIMEOUT_MS}ms, restarting anyway`, LogLevel.WARN);
         }
+        if (this.stopCalled) {
+          break;
+        }
         this.pewpewRunning = true;
         pewpewRestart = false;
         // Append mode, so a restart adds to the same files

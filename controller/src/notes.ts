@@ -321,15 +321,18 @@ const PEWPEW_YAML_TAGS = ["linear", "step", "fixed"].map(
 );
 // js-yaml 5's CORE_SCHEMA leaves out the `<<` merge key that 4.x's DEFAULT_SCHEMA had
 const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, ...PEWPEW_YAML_TAGS);
+// About 10x the largest realistic config (thousands of endpoints x ~25 shared keys)
+export const MAX_TOTAL_MERGE_KEYS = 1_000_000;
 
 // Parse YAML test config to extract load test details
 export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {
   try {
     const parsed = yamlLoad(yamlContent, {
       schema: PEWPEW_SCHEMA,
-      // js-yaml 5 caps merges at 10000 keys per load, which a shared `<<: *defaults` hits at a few hundred endpoints.
-      // The input is the user's own test file that pewpew already accepted, so the cap protects nothing here.
-      maxTotalMergeKeys: -1
+      // js-yaml 5's default of 10000 merge keys is hit by a shared `<<: *defaults` at a few hundred endpoints.
+      // Raise it, but keep a cap: this parses every YAML file in the test folder on the request thread,
+      // and a chain of anchors that each merge the previous one costs O(n^2).
+      maxTotalMergeKeys: MAX_TOTAL_MERGE_KEYS
     }) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") {
       return { endpoints: [], loadPatterns: [], providers: [] };

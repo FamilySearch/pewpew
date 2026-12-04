@@ -1,5 +1,7 @@
+import { CORE_SCHEMA, mergeTag, load as yamlLoad } from "js-yaml";
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, _Object as S3Object } from "@aws-sdk/client-s3";
 import {
+  MAX_TOTAL_MERGE_KEYS,
   NOTES_SECTIONS,
   buildNotesMetadata,
   deletePewPewNotes,
@@ -332,14 +334,25 @@ load_pattern:
     });
 
     it("should parse every endpoint when many endpoints merge a shared anchor past js-yaml's default merge-key cap", () => {
-      // 400 endpoints x 25 merged keys = 10000 merge keys, which hits js-yaml 5's default maxTotalMergeKeys
+      // Each `<<` merge counts as 1 key plus the 25 it copies: 400 x 26 = 10400, over js-yaml 5's default of 10000
       const anchorKeys = ["  method: POST", "  peak_load: 5hps", ...Array.from({ length: 23 }, (_, i) => `  header${i}: value${i}`)].join("\n");
       const endpoints = Array.from({ length: 400 }, (_, i) => `  - <<: *defaults\n    url: http://localhost/${i}`).join("\n");
       const yaml = `defaults: &defaults\n${anchorKeys}\nendpoints:\n${endpoints}\n`;
+      // Prove the fixture is over js-yaml's default cap, so this test fails if the raised cap is removed
+      expect(() => yamlLoad(yaml, { schema: CORE_SCHEMA.withTags(mergeTag) })).to.throw(/maxTotalMergeKeys/);
       const result = parseYamlTestConfig(yaml);
       expect(result.endpoints).to.have.length(400);
       expect(result.endpoints[0]).to.equal("POST http://localhost/0 (5hps)");
       expect(result.endpoints[399]).to.equal("POST http://localhost/399 (5hps)");
+    });
+
+    it("should still cap merge keys so a chain of anchors merging each other can't stall the request thread", () => {
+      // Anchor i merges anchor i-1 and adds one key, so the chain merges about levels^2 / 2 keys in total
+      const levels = Math.ceil(Math.sqrt(2 * MAX_TOTAL_MERGE_KEYS)) + 10;
+      const anchors = Array.from({ length: levels }, (_, i) => i === 0 ? "a0: &a0 {k0: 0}" : `a${i}: &a${i} {<<: *a${i - 1}, k${i}: ${i}}`);
+      const yaml = `${anchors.join("\n")}\nendpoints:\n  - url: http://localhost/\n`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.endpoints).to.have.length(0);
     });
   });
 

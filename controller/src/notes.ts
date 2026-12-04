@@ -325,7 +325,12 @@ const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, ...PEWPEW_YAML_TAGS);
 // Parse YAML test config to extract load test details
 export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {
   try {
-    const parsed = yamlLoad(yamlContent, { schema: PEWPEW_SCHEMA }) as Record<string, unknown>;
+    const parsed = yamlLoad(yamlContent, {
+      schema: PEWPEW_SCHEMA,
+      // js-yaml 5 caps merges at 10000 keys per load, which a shared `<<: *defaults` hits at a few hundred endpoints.
+      // The input is the user's own test file that pewpew already accepted, so the cap protects nothing here.
+      maxTotalMergeKeys: -1
+    }) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") {
       return { endpoints: [], loadPatterns: [], providers: [] };
     }

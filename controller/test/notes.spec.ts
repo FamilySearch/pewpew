@@ -330,6 +330,17 @@ load_pattern:
       expect(result.loadPatterns[0].from).to.equal(undefined);
       expect(result.loadPatterns[0].to).to.equal("100%");
     });
+
+    it("should parse every endpoint when many endpoints merge a shared anchor past js-yaml's default merge-key cap", () => {
+      // 400 endpoints x 25 merged keys = 10000 merge keys, which hits js-yaml 5's default maxTotalMergeKeys
+      const anchorKeys = ["  method: POST", "  peak_load: 5hps", ...Array.from({ length: 23 }, (_, i) => `  header${i}: value${i}`)].join("\n");
+      const endpoints = Array.from({ length: 400 }, (_, i) => `  - <<: *defaults\n    url: http://localhost/${i}`).join("\n");
+      const yaml = `defaults: &defaults\n${anchorKeys}\nendpoints:\n${endpoints}\n`;
+      const result = parseYamlTestConfig(yaml);
+      expect(result.endpoints).to.have.length(400);
+      expect(result.endpoints[0]).to.equal("POST http://localhost/0 (5hps)");
+      expect(result.endpoints[399]).to.equal("POST http://localhost/399 (5hps)");
+    });
   });
 
   describe("generateNotesMarkdown", () => {

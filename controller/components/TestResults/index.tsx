@@ -44,6 +44,7 @@ import { TestResultsCompare } from "../TestResultsCompare";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 import dynamic from "next/dynamic";
 import styled from "styled-components";
+import useThemeName from "../../src/theme/useThemeName";
 
 // Loaded only when AI Analysis is enabled and rendered, so deployments without it don't download react-markdown
 const AIAnalysisModal = dynamic(() => import("../AIAnalysisModal"), { ssr: false });
@@ -610,6 +611,8 @@ interface ChartPanelProps {
 }
 
 const ChartPanel: React.FC<ChartPanelProps> = ({ title, chartRef, chart, hiddenDatasets, onToggleDataset }) => {
+  // Re-render on a theme switch so the legend swatches pick up the colors restyleCharts applied
+  useThemeName();
   return (
     <QuadPanel>
       <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-500)" }}>{title}</h3>
@@ -797,6 +800,8 @@ export const AgentChart: React.FC<AgentChartProps> = ({ displayData, agentTimeSe
 };
 
 const FullWidthChartPanel: React.FC<ChartPanelProps> = ({ title, chartRef, chart, hiddenDatasets, onToggleDataset }) => {
+  // Re-render on a theme switch so the legend swatches pick up the colors restyleCharts applied
+  useThemeName();
   return (
     <FullWidthPanel>
       <h3>{title}</h3>

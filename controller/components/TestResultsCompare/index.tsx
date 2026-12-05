@@ -23,6 +23,7 @@ import { Danger } from "../Alert";
 import dynamic from "next/dynamic";
 import { formatError } from "../../src/clientutil";
 import styled from "styled-components";
+import useThemeName from "../../src/theme/useThemeName";
 
 // Loaded only when AI Analysis is enabled and rendered, so deployments without it don't download react-markdown
 const AIAnalysisModal = dynamic(() => import("../AIAnalysisModal"), { ssr: false });
@@ -505,6 +506,7 @@ const mergeAllDataPoints = (dataPoints: DataPoint[]): DataPoint[] => {
 // ============================================================================
 
 const ComparisonRequestCountByEndpointChart: React.FC<{ displayData: ParsedFileEntry[]; mergeEndpoints: boolean }> = ({ displayData, mergeEndpoints }) => {
+  useThemeName(); // re-render legend swatches after restyleCharts on a theme switch
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const [chart, setChart] = useState<Chart>();
   const [hiddenDatasets, setHiddenDatasets] = useState<Set<number>>(new Set());
@@ -574,6 +576,7 @@ const ComparisonRequestCountByEndpointChart: React.FC<{ displayData: ParsedFileE
 };
 
 const ComparisonRequestCountByHostChart: React.FC<{ displayData: ParsedFileEntry[] }> = ({ displayData }) => {
+  useThemeName(); // re-render legend swatches after restyleCharts on a theme switch
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const [chart, setChart] = useState<Chart>();
   const [hiddenDatasets, setHiddenDatasets] = useState<Set<number>>(new Set());
@@ -642,6 +645,7 @@ const ComparisonRequestCountByHostChart: React.FC<{ displayData: ParsedFileEntry
 };
 
 const ComparisonRequestCountByFileChart: React.FC<{ timeSeries: { time: Date; count: number }[]; label: string }> = ({ timeSeries, label }) => {
+  useThemeName(); // re-render legend swatches after restyleCharts on a theme switch
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const [chart, setChart] = useState<Chart>();
   const [hiddenDatasets, setHiddenDatasets] = useState<Set<number>>(new Set());
@@ -710,6 +714,7 @@ interface ChartComponentProps {
 }
 
 const ComparisonChart: React.FC<ChartComponentProps> = ({ displayData, mergeEndpoints, chartType }) => {
+  useThemeName(); // re-render legend swatches after restyleCharts on a theme switch
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const [chart, setChart] = useState<Chart>();
   const [hiddenDatasets, setHiddenDatasets] = useState<Set<number>>(new Set());

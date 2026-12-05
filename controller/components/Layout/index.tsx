@@ -8,7 +8,7 @@ import {
   PAGE_TEST_HISTORY
 } from "../../types";
 import React, { useEffect, useState } from "react";
-import { ThemeName, getActiveTheme, onThemeChange, setTheme, themeCss } from "../../src/theme/tokens";
+import { ThemeName, setTheme, themeCss } from "../../src/theme/tokens";
 import { formatAssetHref, formatPageHref, getBasePath } from "../../src/clientutil";
 import styled, { createGlobalStyle } from "styled-components";
 import Head from "next/head";
@@ -16,6 +16,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { logout as authLogout } from "../../src/authclient";
 import { useRuntimeConfig } from "../../src/runtimeConfig";
+import useThemeName from "../../src/theme/useThemeName";
 
 export const PAGE_YAML_WRITER: string = "https://familysearch.github.io/pewpew/viewer/yaml.html";
 
@@ -271,11 +272,7 @@ const LogoutIcon = () => <svg {...iconProps}><path d="M15 4h4v16h-4M10 8l-4 4 4 
 /** Light/dark switch. The choice is stored in localStorage; with none stored the OS preference wins. */
 export const ThemeToggle = () => {
   // Rendered as light on the server; the real theme is read after mount so hydration matches.
-  const [theme, setThemeState] = useState<ThemeName>("light");
-  useEffect(() => {
-    setThemeState(getActiveTheme());
-    return onThemeChange(setThemeState);
-  }, []);
+  const theme = useThemeName();
   const next: ThemeName = theme === "dark" ? "light" : "dark";
   return (
     <ThemeButton type="button" data-testid="theme-toggle" aria-label={`Switch to ${next} mode`} title={`Switch to ${next} mode`} onClick={() => setTheme(next)}>

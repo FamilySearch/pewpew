@@ -43,7 +43,8 @@
     "vitest.config.ts",
     "vitest.setup.ts",
     "components/**/*.spec.ts",
-    "components/**/*.spec.tsx"
+    "components/**/*.spec.tsx",
+    "src/theme/**/*.spec.ts"
   ],
   "include": [
     "next-env.d.ts",

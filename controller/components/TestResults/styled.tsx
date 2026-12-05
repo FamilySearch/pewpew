@@ -7,7 +7,7 @@ export const EndpointDiv = styled.div`
 
 export const HashAnchorLink = styled.a`
   margin-left: 0.4em;
-  color: #666;
+  color: var(--ink-400);
   text-decoration: none;
   font-size: 0.75em;
   vertical-align: middle;
@@ -15,7 +15,7 @@ export const HashAnchorLink = styled.a`
   transition: opacity 0.15s;
 
   &:hover {
-    color: #6a7bb4;
+    color: var(--euc-600);
   }
 `;
 

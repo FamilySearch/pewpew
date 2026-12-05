@@ -17,19 +17,19 @@ const SearchRow = styled.div`
 const SearchInput = styled.input`
   flex: 1;
   padding: 0.4em 0.8em;
-  background-color: #1a1a1a;
-  color: white;
-  border: 1px solid #444;
-  border-radius: 4px;
+  background-color: var(--surface);
+  color: var(--ink-800);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
   font-size: 14px;
 
   &:focus {
     outline: none;
-    border-color: #6a7bb4;
+    border-color: var(--euc-600);
   }
 
   &::placeholder {
-    color: #666;
+    color: var(--ink-400);
   }
 `;
 
@@ -43,12 +43,12 @@ const ResultsList = styled.ul`
 
 const ResultsItem = styled.li<{ $selectable: boolean }>`
   padding: 0.5em;
-  border-bottom: 1px solid #444;
+  border-bottom: 1px solid var(--border);
   cursor: ${({ $selectable }) => ($selectable ? "pointer" : "default")};
   opacity: ${({ $selectable }) => ($selectable ? 1 : 0.5)};
 
   &:hover {
-    background-color: ${({ $selectable }) => ($selectable ? "#2a2a2a" : "transparent")};
+    background-color: ${({ $selectable }) => ($selectable ? "var(--row-hover)" : "transparent")};
   }
 
   label {
@@ -56,7 +56,7 @@ const ResultsItem = styled.li<{ $selectable: boolean }>`
     align-items: center;
     gap: 0.6em;
     cursor: ${({ $selectable }) => ($selectable ? "pointer" : "default")};
-    color: #ccc;
+    color: var(--ink-700);
     font-size: 13px;
 
     input[type="checkbox"] {
@@ -70,17 +70,17 @@ const ResultsItem = styled.li<{ $selectable: boolean }>`
 
 const SelectedCount = styled.p`
   margin: 1em 0 0 0;
-  color: #aaa;
+  color: var(--ink-500);
   font-size: 13px;
 `;
 
 const HintBlock = styled.p`
   margin: 0 0 1em 0;
   padding: 0.6em 0.8em 0.6em 1.2em;
-  border-left: 3px solid #6a7bb4;
-  background-color: #1e2030;
+  border-left: 3px solid var(--euc-600);
+  background-color: var(--euc-50);
   border-radius: 0 4px 4px 0;
-  color: #aaa;
+  color: var(--ink-500);
   font-size: 13px;
 `;
 
@@ -235,7 +235,7 @@ export const MergeSearchModal = forwardRef<ModalObject, MergeSearchModalProps>(
         scrollable
       >
         {isMerging ? (
-          <p style={{ color: "#aaa", fontSize: "14px", margin: "1em 0" }}>
+          <p style={{ color: "var(--ink-500)", fontSize: "14px", margin: "1em 0" }}>
             Merging results, please wait…
           </p>
         ) : (
@@ -255,13 +255,13 @@ export const MergeSearchModal = forwardRef<ModalObject, MergeSearchModalProps>(
             <HintBlock>Search by S3 Key Path, not TestId</HintBlock>
 
             {searchError && (
-              <p style={{ color: "#e15759", marginBottom: "1em", fontSize: "13px" }}>
+              <p style={{ color: "var(--bad)", marginBottom: "1em", fontSize: "13px" }}>
                 {searchError}
               </p>
             )}
 
             {searchResults !== undefined && searchResults.length === 0 && (
-              <p style={{ color: "#aaa", fontSize: "13px" }}>No tests found for "{searchText}"</p>
+              <p style={{ color: "var(--ink-500)", fontSize: "13px" }}>No tests found for "{searchText}"</p>
             )}
 
             {searchResults && searchResults.length > 0 && (
@@ -288,13 +288,13 @@ export const MergeSearchModal = forwardRef<ModalObject, MergeSearchModalProps>(
                         <span>
                           {test.testId}
                           {isFetching && (
-                            <span style={{ color: "#888" }}> — Checking…</span>
+                            <span style={{ color: "var(--ink-500)" }}> — Checking…</span>
                           )}
                           {!isFetching && !hasResults && (
-                            <span style={{ color: "#e15759" }}> (no results)</span>
+                            <span style={{ color: "var(--bad)" }}> (no results)</span>
                           )}
                           {!isFetching && hasResults && (
-                            <span style={{ color: "#888" }}> — {full.status}</span>
+                            <span style={{ color: "var(--ink-500)" }}> — {full.status}</span>
                           )}
                         </span>
                       </label>

@@ -52,28 +52,31 @@ const NotesList = styled.div`
 const NoteCard = styled.a`
   display: block;
   padding: 12px 16px;
-  background: rgb(40, 40, 40);
-  border: 1px solid rgb(67, 67, 67);
-  border-radius: 6px;
-  color: rgb(200, 200, 200);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  color: var(--ink-800);
   text-decoration: none;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 
   &:hover {
-    background: rgb(50, 50, 50);
+    border-color: var(--euc-300);
+    box-shadow: var(--shadow-hover);
+    text-decoration: none;
   }
 `;
 
 const NoteCardTitle = styled.div`
   font-weight: 600;
-  color: rgb(232, 230, 227);
+  color: var(--ink-900);
   margin-bottom: 4px;
 `;
 
 const NoteCardMeta = styled.div`
-  font-size: 0.8em;
-  color: rgb(140, 140, 140);
+  font-size: 12px;
+  color: var(--ink-500);
 `;
 
 const ManualEntry = styled.div`
@@ -155,7 +158,7 @@ const NotesPage = ({ authPermission, s3Folder: initialS3Folder, error: propsErro
       <Layout authPermission={authPermission}>
         <Column>
           <H1>Test Notes</H1>
-          <div data-testid="notes-meta" style={{ fontSize: "0.8em", color: "rgb(140, 140, 140)", marginBottom: "8px" }}>
+          <div data-testid="notes-meta" style={{ fontSize: "0.8em", color: "var(--ink-500)", marginBottom: "8px" }}>
             <span data-testid="notes-yaml-file">{yamlFile}</span> / <span data-testid="notes-date-string">{dateString}</span>
             {" | "}
             <a data-testid="notes-view-test-link" href={formatPageHref(PAGE_TEST_STATUS_FORMAT(`${yamlFile}${dateString}`))}>View Test</a>

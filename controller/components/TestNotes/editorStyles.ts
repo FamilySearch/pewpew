@@ -1,18 +1,18 @@
 import styled from "styled-components";
 
-// Dark mode color palette matching ppaas-controller theme
+// Notes editor palette, mapped onto the Quala theme tokens (src/theme/tokens.ts) so it follows light/dark
 const colors = {
-  bg: "rgb(24, 26, 27)",
-  surface: "rgb(30, 30, 30)",
-  inputBg: "rgb(40, 40, 40)",
-  borders: "rgb(67, 67, 67)",
-  muted: "rgb(140, 140, 140)",
-  text: "rgb(200, 200, 200)",
-  bright: "rgb(232, 230, 227)",
-  accent: "#4caf50",
-  accentDim: "rgba(76, 175, 80, 0.15)",
-  link: "lightblue",
-  danger: "rgb(230, 155, 162)"
+  bg: "var(--paper)",
+  surface: "var(--surface)",
+  inputBg: "var(--paper-2)",
+  borders: "var(--border)",
+  muted: "var(--ink-500)",
+  text: "var(--ink-800)",
+  bright: "var(--ink-900)",
+  accent: "var(--euc-600)",
+  accentDim: "var(--euc-50)",
+  link: "var(--euc-700)",
+  danger: "var(--bad)"
 };
 
 export { colors };

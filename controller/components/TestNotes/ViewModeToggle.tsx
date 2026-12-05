@@ -20,7 +20,7 @@ const ToggleButton = styled.button<{ $isActive: boolean }>`
   font-weight: ${({ $isActive }) => $isActive ? 600 : 500};
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
-  box-shadow: ${({ $isActive }) => $isActive ? "0 1px 3px rgba(0, 0, 0, 0.3)" : "none"};
+  box-shadow: ${({ $isActive }) => $isActive ? "var(--shadow-1)" : "none"};
 
   &:hover {
     color: ${colors.text};

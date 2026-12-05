@@ -24,6 +24,18 @@ export const _Admin = () => <Layout authPermission={AuthPermission.Admin}>Some c
 
 export const _User = () => <Layout authPermission={AuthPermission.User}>Some children</Layout>;
 
+/** Quala light theme, pinned regardless of the toolbar */
+export const LightTheme = {
+  render: () => <Layout authPermission={AuthPermission.Admin}>Some children</Layout>,
+  globals: { theme: "light" }
+};
+
+/** Quala dark theme, pinned regardless of the toolbar */
+export const DarkTheme = {
+  render: () => <Layout authPermission={AuthPermission.Admin}>Some children</Layout>,
+  globals: { theme: "dark" }
+};
+
 export const _ReadOnly = {
   render: () => <Layout authPermission={AuthPermission.ReadOnly}>Some children</Layout>,
 

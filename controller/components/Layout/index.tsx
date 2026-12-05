@@ -57,7 +57,7 @@ export const GlobalStyle = createGlobalStyle`
     font-size: 13px;
   }
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea {
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--control-border);
     border-radius: var(--radius-sm);
     padding: 6px 10px;
   }
@@ -79,13 +79,20 @@ export const GlobalStyle = createGlobalStyle`
   ul {
     text-align: left;
   }
+  /* Body links keep the default underline so they aren't told apart by colour alone.
+     Nav, brand and card links opt out in their own styles. */
   a, a:visited {
     color: var(--euc-700);
     font-weight: 500;
-    text-decoration: none;
   }
-  a:hover {
-    text-decoration: underline;
+  /* Keep jump targets (scrollIntoView, #hash) clear of the sticky header */
+  html {
+    scroll-padding-top: calc(var(--hdr-h) + 8px);
+  }
+  @media (max-width: 639px) {
+    html {
+      scroll-padding-top: 0;
+    }
   }
 `;
 
@@ -193,12 +200,14 @@ const HeaderLink = styled.a`
   padding: 0 6px;
   font-size: 13px;
   font-weight: 500;
+  &, &:visited, &:hover {
+    text-decoration: none;
+  }
   &, &:visited {
     color: var(--hdr-muted);
   }
   &:hover {
     color: var(--hdr-strong);
-    text-decoration: none;
   }
   svg {
     width: 14px;
@@ -340,7 +349,9 @@ export const Layout = ({
         window.history.replaceState(null, title, newLoc);
       }
       // The page this is, for the nav underline. Read after mount so the server render matches.
-      setCurrentPage(window.location.pathname.slice(basePath.length) || "/");
+      // On a CNAME host BASE_PATH is set but isn't in the pathname, so only strip it when present.
+      const { pathname } = window.location;
+      setCurrentPage((basePath && pathname.startsWith(basePath) ? pathname.slice(basePath.length) : pathname) || "/");
     });
 
     return (

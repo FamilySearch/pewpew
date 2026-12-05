@@ -114,6 +114,23 @@ describe("Layout Component", () => {
       window.history.pushState({}, "", "/");
     });
 
+    it("underlines the current page on a CNAME host where BASE_PATH isn't in the URL", () => {
+      const original = process.env.BASE_PATH;
+      process.env.BASE_PATH = "/pewpew";
+      window.history.pushState({}, "", "/calendar");
+      try {
+        render(<Layout authPermission={AuthPermission.User}><span>content</span></Layout>);
+        expect(screen.getByTestId("nav-calendar")).toHaveAttribute("aria-current", "page");
+      } finally {
+        if (original === undefined) {
+          delete process.env.BASE_PATH;
+        } else {
+          process.env.BASE_PATH = original;
+        }
+        window.history.pushState({}, "", "/");
+      }
+    });
+
     it("toggles between light and dark and remembers the choice", () => {
       document.documentElement.setAttribute("data-theme", "light");
       render(<Layout authPermission={AuthPermission.User}><span>content</span></Layout>);

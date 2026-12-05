@@ -19,7 +19,7 @@ const SearchInput = styled.input`
   padding: 0.4em 0.8em;
   background-color: var(--surface);
   color: var(--ink-800);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   font-size: 14px;
 

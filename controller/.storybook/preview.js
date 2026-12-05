@@ -1,15 +1,18 @@
 // https://www.npmjs.com/package/storybook-addon-next-router
+import { GlobalStyle } from "../components/Layout";
+import React from "react";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime"; // next 13.5
 import { setTheme } from "../src/theme/tokens";
 
 /**
- * Quala light/dark switch for every story. Stories render GlobalStyle (which carries the theme's CSS
- * variables), so setting data-theme on <html> is all a story needs. A story can pin a theme with
+ * Quala light/dark switch for every story. The decorator mounts GlobalStyle (which carries the theme's
+ * CSS variables) next to every story, so components that don't render it themselves (Layout) still get
+ * the tokens. A story that also renders GlobalStyle is unaffected. A story can pin a theme with
  * `globals: { theme: "dark" }`.
  */
 const withQualaTheme = (Story, context) => {
   setTheme(context.globals.theme === "dark" ? "dark" : "light");
-  return Story();
+  return React.createElement(React.Fragment, null, React.createElement(GlobalStyle), Story());
 };
 
 // https://github.com/storybookjs/storybook/blob/next/MIGRATION.md#default-export-in-previewjs

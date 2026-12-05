@@ -281,7 +281,7 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
           width: "96%", // slightly less than modal width
           minHeight: "80px",
           padding: "0.75rem",
-          border: "2px solid var(--border-strong)",
+          border: "2px solid var(--control-border)",
           borderRadius: "4px",
           fontSize: "14px",
           lineHeight: "1.4",

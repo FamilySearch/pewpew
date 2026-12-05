@@ -251,7 +251,7 @@ const Th = styled.th`
   white-space: nowrap;
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 2;
 `;
 
 const DataTd = styled.td`

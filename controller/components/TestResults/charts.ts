@@ -19,6 +19,7 @@ import {
   TooltipModel
 } from "chart.js";
 import { LogLevel, log } from "../../src/log";
+import { ThemeName, chartTheme, getActiveTheme, onThemeChange, typeScale } from "../../src/theme/tokens";
 import { DataPoint } from "./model";
 
 const TOOLTIP_ID = "pewpew-chart-tooltip";
@@ -52,74 +53,70 @@ Chart.register(
   externalTooltipPlugin
 );
 
-// Splunk-style color palette (matching the polished dashboard theme)
-const colors = [
-  "#6a7bb4", // Purple/Blue (like Splunk GET)
-  "#c94277", // Pink/Magenta (like Splunk POST)
-  "#d9915b", // Orange/Gold (like Splunk Agent)
-  "#4d9f9a", // Teal/Cyan (like Splunk Host)
-  "#b8904b", // Brown/Gold
-  "#7e5ba3", // Deep Purple
-  "#d16881", // Coral Pink
-  "#8fbc8f", // Green
-  "#6495ed", // Cornflower Blue
-  "#cd853f", // Peru
-  "#ba55d3", // Medium Orchid
-  "#20b2aa", // Light Sea Green
-  "#ff7f50", // Coral
-  "#9370db", // Medium Purple
-  "#3cb371", // Medium Sea Green
-  "#ff6347", // Tomato
-  "#4682b4", // Steel Blue
-  "#daa520", // Goldenrod
-  "#dc143c", // Crimson
-  "#008b8b"  // Dark Cyan
-];
+/**
+ * Chart palettes come from the Quala tokens (src/theme/tokens.ts) and follow the light/dark theme,
+ * so charts take a palette name rather than a color list.
+ */
+export type PaletteName = "series" | "errors";
+/** Categorical Quala series, also used for per-agent / per-host / per-test charts */
+export const mergeAgentColors: PaletteName = "series";
+/** Warm Quala colors for error and non-2xx charts */
+export const errorColors: PaletteName = "errors";
 
-// Error chart color palette (orange/pink theme for error graphs)
-export const errorColors = [
-  "#ff6b6b", // Coral Red
-  "#ff8c42", // Orange
-  "#ffa07a", // Light Salmon
-  "#ff7f50", // Coral
-  "#ff4500", // Orange Red
-  "#ff69b4", // Hot Pink
-  "#ff6347", // Tomato
-  "#ff8c94", // Light Coral Pink
-  "#ffab91", // Peach
-  "#ff9a76", // Salmon
-  "#ff7eb3", // Pink
-  "#ff9966", // Atomic Tangerine
-  "#ff6f91", // Carnation Pink
-  "#ff8f5e", // Burnt Sienna
-  "#ff7aa2", // Blush Pink
-  "#ffa160", // Sandy Brown
-  "#ff8cb4", // Cherry Blossom
-  "#ff9c7d", // Apricot
-  "#ff79a8", // Flamingo
-  "#ffb380"  // Macaroni
-];
+const AXIS_FONT_SIZE = typeScale.axis.size;
 
-// Tableau-style multi-hue palette for per-agent / per-host / per-test charts
-export const mergeAgentColors = [
-  "#4e79a7", // Blue
-  "#f28e2b", // Orange
-  "#e15759", // Red
-  "#76b7b2", // Teal
-  "#59a14f", // Green
-  "#edc948", // Yellow
-  "#b07aa1", // Purple
-  "#ff9da7", // Pink
-  "#9c755f", // Brown
-  "#bab0ac"  // Grey
-];
+type PaintSpec =[palette: PaletteName, index: number, alpha: string];
+
+/**
+ * Dataset colors from the active theme's palette. The spec is kept on the dataset (`qualaColor`) so
+ * restyleCharts can re-color it when the theme changes.
+ */
+export function paint (palette: PaletteName, index: number, alpha: string, theme?: ThemeName) {
+  const paletteColors = chartTheme(theme)[palette];
+  const borderColor = paletteColors[index % paletteColors.length];
+  const qualaColor: PaintSpec = [palette, index, alpha];
+  return { borderColor, backgroundColor: borderColor + alpha, qualaColor };
+}
+
+/** Axis rules from the Quala mockup: muted tick labels, border-colored gridlines, no axis lines, no vertical gridlines */
+function applyChartDefaults (theme: ThemeName = getActiveTheme()): void {
+  const { text, grid, fontFamily } = chartTheme(theme);
+  Chart.defaults.color = text;
+  Chart.defaults.borderColor = grid;
+  Chart.defaults.font = { ...Chart.defaults.font, family: fontFamily };
+  // Cartesian scale defaults (the typing is the union of every scale type, radial included)
+  const scale = Chart.defaults.scale as { border?: { display?: boolean } } | undefined;
+  if (scale) {
+    scale.border = { ...scale.border, display: false };
+  }
+  const time = Chart.defaults.scales?.time;
+  if (time) {
+    time.grid = { ...time.grid, display: false };
+  }
+}
+applyChartDefaults();
+
+/** Re-colors every chart on the page for a theme. Runs on each theme switch. */
+export function restyleCharts (theme: ThemeName): void {
+  applyChartDefaults(theme);
+  for (const chart of Object.values(Chart.instances || {})) {
+    for (const dataset of chart.data.datasets as { qualaColor?: PaintSpec }[]) {
+      if (dataset.qualaColor) {
+        const [palette, index, alpha] = dataset.qualaColor;
+        Object.assign(dataset, paint(palette, index, alpha, theme));
+      }
+    }
+    chart.update("none");
+  }
+}
+onThemeChange(restyleCharts);
 
 /**
  * Stacked area line chart of request counts per endpoint over time.
  * Also used (with mergeAgentColors palette) for Request Count by Host/Agent
  * when data is pre-grouped by the caller.
  */
-export function requestCountByEndpoint (el: HTMLCanvasElement, allEndpoints: [string, DataPoint[]][], colorPalette: string[] = colors): Chart {
+export function requestCountByEndpoint (el: HTMLCanvasElement, allEndpoints: [string, DataPoint[]][], colorPalette: PaletteName = "series"): Chart {
   Chart.getChart(el)?.destroy();
   const datasets = allEndpoints.map(([endpointLabel, dataPoints], index) => {
     const data = dataPoints.map(dp => ({
@@ -127,17 +124,13 @@ export function requestCountByEndpoint (el: HTMLCanvasElement, allEndpoints: [st
       y: Number(dp.rttHistogram.getTotalCount())
     }));
 
-    const borderColor = colorPalette[index % colorPalette.length];
-    const backgroundColor = borderColor + "DD";
-
     return {
       label: endpointLabel,
       data,
-      borderColor,
-      backgroundColor,
+      ...paint(colorPalette, index, "DD"),
       fill: "origin",
       cubicInterpolationMode: "monotone" as const,
-      borderWidth: 2,
+      borderWidth: 1.75,
       pointRadius: 0,
       order: index
     };
@@ -159,13 +152,13 @@ export function requestCountByEndpoint (el: HTMLCanvasElement, allEndpoints: [st
             precision: 0,
             autoSkip: true,
             maxTicksLimit: 8,
-            font: { size: 12 }
+            font: { size: AXIS_FONT_SIZE }
           }
         },
         x: {
           type: "time",
           time: { unit: "minute", displayFormats: { minute: "HH:mm" } },
-          ticks: { autoSkip: true, maxTicksLimit: 8, stepSize: 15, font: { size: 12 } }
+          ticks: { autoSkip: true, maxTicksLimit: 8, stepSize: 15, font: { size: AXIS_FONT_SIZE } }
         }
       },
       plugins: {
@@ -196,20 +189,17 @@ export function requestCountByEndpoint (el: HTMLCanvasElement, allEndpoints: [st
 export function requestCountByAgentSeries (
   el: HTMLCanvasElement,
   agentSeries: [string, { time: Date; count: number }[]][],
-  colorPalette: string[] = mergeAgentColors
+  colorPalette: PaletteName = mergeAgentColors
 ): Chart {
   Chart.getChart(el)?.destroy();
   const datasets = agentSeries.map(([label, points], index) => {
-    const borderColor = colorPalette[index % colorPalette.length];
-    const backgroundColor = borderColor + "DD";
     return {
       label,
       data: points.map(p => ({ x: p.time, y: p.count })),
-      borderColor,
-      backgroundColor,
+      ...paint(colorPalette, index, "DD"),
       fill: "origin",
       cubicInterpolationMode: "monotone" as const,
-      borderWidth: 2,
+      borderWidth: 1.75,
       pointRadius: 0,
       order: index
     };
@@ -227,12 +217,12 @@ export function requestCountByAgentSeries (
           type: "linear",
           stacked: true,
           beginAtZero: true,
-          ticks: { precision: 0, autoSkip: true, maxTicksLimit: 8, font: { size: 12 } }
+          ticks: { precision: 0, autoSkip: true, maxTicksLimit: 8, font: { size: AXIS_FONT_SIZE } }
         },
         x: {
           type: "time",
           time: { unit: "minute", displayFormats: { minute: "HH:mm" } },
-          ticks: { autoSkip: true, maxTicksLimit: 8, stepSize: 15, font: { size: 12 } }
+          ticks: { autoSkip: true, maxTicksLimit: 8, stepSize: 15, font: { size: AXIS_FONT_SIZE } }
         }
       },
       plugins: {
@@ -268,8 +258,6 @@ export function RTT (el: HTMLCanvasElement, dataPoints: DataPoint[]): Chart {
     95,
     99
   ].map((type, i) => {
-    const borderColor = colors[i % colors.length];
-    const backgroundColor = borderColor + "46";
     let label: string;
     // It's a ScatterDataPoint but thanks to chartjs-adapter-date-fns it will date Dates as well as numbers
     let data: (Omit<ScatterDataPoint, "x"> & { x: Date | number })[];
@@ -321,8 +309,8 @@ export function RTT (el: HTMLCanvasElement, dataPoints: DataPoint[]): Chart {
     }
     return {
       label,
-      borderColor,
-      backgroundColor,
+      ...paint("series", i, "46"),
+      borderWidth: 1.75,
       data,
       hidden: type === "std"
     };
@@ -428,9 +416,7 @@ class ChartDataSets {
         const y = points.get(x) || 0;
         data.push({ x, y });
       }
-      const borderColor = colors[ret.length % colors.length];
-      const backgroundColor = borderColor + "46";
-      const dataset = { label, data, borderColor, backgroundColor };
+      const dataset = { label, data, ...paint("series", ret.length, "46"), borderWidth: 1.75 };
       ret.push(Object.assign(datasetParams, dataset));
     }
     return ret;
@@ -545,16 +531,13 @@ export function medianDurationChart (el: HTMLCanvasElement, allEndpoints: [strin
         : Number.NaN
     }));
 
-    const borderColor = colors[index % colors.length];
-
     return {
       label: endpointLabel,
       data,
-      borderColor,
-      backgroundColor: borderColor + "80",
+      ...paint("series", index, "80"),
       fill: false,
       tension: 0.4,
-      borderWidth: 2,
+      borderWidth: 1.75,
       pointRadius: isolatedSampleRadius,
       pointHoverRadius: 6,
       pointHoverBorderWidth: 2
@@ -579,7 +562,7 @@ export function medianDurationChart (el: HTMLCanvasElement, allEndpoints: [strin
             callback: (v: any) => v + "ms",
             autoSkip: true,
             maxTicksLimit: 6,
-            font: { size: 12 }
+            font: { size: AXIS_FONT_SIZE }
           }
         },
         x: {
@@ -594,7 +577,7 @@ export function medianDurationChart (el: HTMLCanvasElement, allEndpoints: [strin
             autoSkip: true,
             maxTicksLimit: 6,
             stepSize: 15,
-            font: { size: 12 }
+            font: { size: AXIS_FONT_SIZE }
           }
         }
       },
@@ -638,16 +621,13 @@ export function worst5PercentChart (el: HTMLCanvasElement, allEndpoints: [string
         : NaN
     }));
 
-    const borderColor = colors[index % colors.length];
-
     return {
       label: endpointLabel,
       data,
-      borderColor,
-      backgroundColor: borderColor + "80",
+      ...paint("series", index, "80"),
       fill: false,
       tension: 0.4,
-      borderWidth: 2,
+      borderWidth: 1.75,
       pointRadius: isolatedSampleRadius,
       pointHoverRadius: 6,
       pointHoverBorderWidth: 2
@@ -672,7 +652,7 @@ export function worst5PercentChart (el: HTMLCanvasElement, allEndpoints: [string
             callback: (v: any) => v + "ms",
             autoSkip: true,
             maxTicksLimit: 6,
-            font: { size: 12 }
+            font: { size: AXIS_FONT_SIZE }
           }
         },
         x: {
@@ -687,7 +667,7 @@ export function worst5PercentChart (el: HTMLCanvasElement, allEndpoints: [string
             autoSkip: true,
             maxTicksLimit: 6,
             stepSize: 15,
-            font: { size: 12 }
+            font: { size: AXIS_FONT_SIZE }
           }
         }
       },
@@ -744,16 +724,13 @@ export function error5xxChart (el: HTMLCanvasElement, allEndpoints: [string, Dat
         return { x: dp.time, y: count };
       });
 
-      const borderColor = errorColors[colorIndex % errorColors.length];
-
       datasets.push({
         label: `${statusCode} ${endpointLabel}`,
         data,
-        borderColor,
-        backgroundColor: borderColor + "DD",
+        ...paint(errorColors, colorIndex, "DD"),
         fill: "origin",
         cubicInterpolationMode: "monotone" as const,
-        borderWidth: 2,
+        borderWidth: 1.75,
         pointRadius: 0,
         pointHoverRadius: 6,
         pointHoverBorderWidth: 2
@@ -782,7 +759,7 @@ export function error5xxChart (el: HTMLCanvasElement, allEndpoints: [string, Dat
             precision: 0,
             autoSkip: true,
             maxTicksLimit: 6,
-            font: { size: 12 }
+            font: { size: AXIS_FONT_SIZE }
           }
         },
         x: {
@@ -797,7 +774,7 @@ export function error5xxChart (el: HTMLCanvasElement, allEndpoints: [string, Dat
             autoSkip: true,
             maxTicksLimit: 6,
             stepSize: 15,
-            font: { size: 12 }
+            font: { size: AXIS_FONT_SIZE }
           }
         }
       },
@@ -854,16 +831,13 @@ export function allErrorsChart (el: HTMLCanvasElement, allEndpoints: [string, Da
         return { x: dp.time, y: count };
       });
 
-      const borderColor = errorColors[colorIndex % errorColors.length];
-
       datasets.push({
         label: `${statusCode} ${endpointLabel}`,
         data,
-        borderColor,
-        backgroundColor: borderColor + "DD",
+        ...paint(errorColors, colorIndex, "DD"),
         fill: "origin",
         cubicInterpolationMode: "monotone" as const,
-        borderWidth: 2,
+        borderWidth: 1.75,
         pointRadius: 0,
         pointHoverRadius: 6,
         pointHoverBorderWidth: 2
@@ -892,7 +866,7 @@ export function allErrorsChart (el: HTMLCanvasElement, allEndpoints: [string, Da
             precision: 0,
             autoSkip: true,
             maxTicksLimit: 6,
-            font: { size: 12 }
+            font: { size: AXIS_FONT_SIZE }
           }
         },
         x: {
@@ -907,7 +881,7 @@ export function allErrorsChart (el: HTMLCanvasElement, allEndpoints: [string, Da
             autoSkip: true,
             maxTicksLimit: 6,
             stepSize: 15,
-            font: { size: 12 }
+            font: { size: AXIS_FONT_SIZE }
           }
         }
       },
@@ -1030,11 +1004,16 @@ function getTooltipElement (): HTMLDivElement {
       left: "0",
       zIndex: "1000",
       pointerEvents: "none",
-      background: "rgba(0, 0, 0, 0.85)",
-      color: "#fff",
-      borderRadius: "4px",
-      padding: "10px 12px",
-      font: "12px/1.4 sans-serif",
+      // Quala tooltip: inverse colors, follows the theme through the CSS variables
+      background: "var(--inverse-bg)",
+      color: "var(--inverse-fg)",
+      borderRadius: "6px",
+      boxShadow: "var(--shadow-2)",
+      padding: "8px 10px",
+      fontFamily: "var(--font)",
+      fontSize: "12px",
+      lineHeight: "1.4",
+      fontVariantNumeric: "tabular-nums",
       boxSizing: "border-box", // the viewport limits below must include the padding
       overflowWrap: "anywhere",
       overflow: "hidden",

@@ -26,6 +26,7 @@ import { Line } from "rc-progress";
 import { PEWPEW_BINARY_EXECUTABLE_NAMES } from "@fs/ppaas-common/dist/src/util/util";
 import { authPage } from "../src/authserver";
 import { getServerSideProps as getPropsPewPewVersions } from "../components/PewPewVersions/initialProps";
+import { lightColors } from "../src/theme/tokens";
 import styled from "styled-components";
 
 const AdminRow = styled(Div)`
@@ -299,7 +300,7 @@ const Admin = ({ authPermission, versionInitalProps, error: propsError }: AdminP
                     <Line
                       percent={state.uploadProgress}
                       strokeWidth={10} // left side (finished) of the line. "percent"
-                      strokeColor={"#5cf52d"}
+                      strokeColor={lightColors["euc-500"]}
                       trailWidth={6} // Right side (unfinished) of the line
                       strokeLinecap={"round"}
                     />

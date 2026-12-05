@@ -40,6 +40,7 @@ import { LinkButton } from "../LinkButton";
 import { TestInfo } from "../TestInfo";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 import { YamlViewer } from "../YamlViewer";
+import { lightColors } from "../../src/theme/tokens";
 import styled from "styled-components";
 import { useRouter } from "next/router";
 const CommonDiv = styled(Div)`
@@ -670,7 +671,7 @@ export const StartTestForm = ({
                   <Line
                     percent={(storybookProps as StartTestPropsStorybook).uploadProgress || state.uploadProgress}
                     strokeWidth={10} // left side (finished) of the line. "percent"
-                    strokeColor={"#5cf52d"}
+                    strokeColor={lightColors["euc-500"]}
                     trailWidth={6} // Right side (unfinished) of the line
                     strokeLinecap={"round"}
                   />

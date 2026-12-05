@@ -23,6 +23,7 @@ import Layout from "../components/Layout";
 import { Line } from "rc-progress";
 import LinkButton from "../components/LinkButton";
 import { authPage } from "../src/authserver";
+import { lightColors } from "../src/theme/tokens";
 import styled from "styled-components";
 
 const TestUpdateRow = styled(Div)`
@@ -194,7 +195,7 @@ const TestUpdate = ({ testId, authPermission }: TestUpdateProps) => {
                       <Line
                         percent={state.uploadProgress}
                         strokeWidth={5} // left side (finished) of the line. "percent"
-                        strokeColor={"#5cf52d"}
+                        strokeColor={lightColors["euc-500"]}
                         trailWidth={3} // Right side (unfinished) of the line
                         strokeLinecap={"round"}
                       />

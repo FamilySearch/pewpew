@@ -13,7 +13,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
-    include: ["components/**/*.spec.tsx", "components/**/*.spec.ts"],
+    include: ["components/**/*.spec.tsx", "components/**/*.spec.ts", "src/theme/**/*.spec.ts"],
     setupFiles: ["./vitest.setup.ts"],
     maxWorkers: 4,
     coverage: {
@@ -21,7 +21,7 @@ export default defineConfig({
       customProviderModule: "./coverage-provider",
       reporter: ["lcov", "text"],
       reportsDirectory: "coverage/vitest",
-      include: ["components/**/*"],
+      include: ["components/**/*", "src/theme/**/*"],
       exclude: ["**/story.tsx", "**/*.backup", "**/*.json", "**/*.spec.ts", "**/*.spec.tsx"]
     }
   }

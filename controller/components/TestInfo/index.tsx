@@ -25,12 +25,21 @@ import styled from "styled-components";
 import { useRouter } from "next/router";
 
 const StopTestButton = styled.button`
-  font-size: 1.25rem;
-  color: red;
+  font-size: 14px;
+  font-weight: 600;
   width: 200px;
-  height: 50px;
+  height: 44px;
   text-align: center;
   margin: 10px;
+  /* Quala danger button */
+  color: var(--on-accent);
+  background-color: var(--bad);
+  border: 1px solid var(--bad);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  &:hover {
+    filter: brightness(1.08);
+  }
 `;
 
 export interface TestInfoState {
@@ -100,7 +109,7 @@ export const TestInfo = ({ testData, authPermission, userId, ...testInfoProps }:
   /** If we have a lastUpdated and it hasn't been updated in 3 minutes, color it red */
   const lastUpdatedStyle: React.CSSProperties = testIsRunning && testData.lastUpdated !== undefined
       && new Date(testData.lastUpdated).getTime() < (Date.now() - 3 * 60 * 1000)
-      ? { color: "red" }
+      ? { color: "var(--bad)", fontWeight: 600 }
       : {};
 
   const onClick = async (event: React.MouseEvent<HTMLButtonElement>, deleteSchedule?: boolean) => {

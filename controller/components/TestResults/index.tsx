@@ -79,8 +79,10 @@ const QuadGrid = styled.div`
 
 const QuadPanel = styled.div`
   position: relative;
-  background-color: #2a2a2a;
-  border-radius: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
   padding: 1em;
   display: flex;
   flex-direction: column;
@@ -88,15 +90,17 @@ const QuadPanel = styled.div`
 
 const FullWidthPanel = styled.div`
   position: relative;
-  background-color: #2a2a2a;
-  border-radius: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
   padding: 1em;
   margin-bottom: 1.5em;
 
   h3 {
     margin: 0 0 0.5em 0;
     font-size: 14px;
-    color: #ccc;
+    color: var(--ink-500);
   }
 `;
 
@@ -106,7 +110,7 @@ const CustomLegend = styled.div`
   gap: 0.5em;
   margin-top: 1em;
   padding-top: 1em;
-  border-top: 1px solid #444;
+  border-top: 1px solid var(--border);
   justify-content: center;
 `;
 
@@ -118,7 +122,7 @@ const LegendItem = styled.div<{ $hidden?: boolean }>`
   opacity: ${props => props.$hidden ? 0.3 : 1};
   user-select: none;
   font-size: 11px;
-  color: #999;
+  color: var(--ink-700);
 
   &:hover {
     opacity: ${props => props.$hidden ? 0.5 : 0.8};
@@ -137,12 +141,14 @@ const ToggleContainer = styled.div`
   gap: 0.5em;
   margin: 1em 0 2em 0;
   padding: 1em;
-  background-color: #2a2a2a;
-  border-radius: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
   width: fit-content;
 
   label {
-    color: white;
+    color: var(--ink-800);
     cursor: pointer;
     user-select: none;
   }
@@ -166,31 +172,33 @@ const FilterDropdown = styled.div`
   align-items: center;
   gap: 0.5em;
   padding: 1em;
-  background-color: #2a2a2a;
-  border-radius: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
 
   label {
-    color: white;
+    color: var(--ink-800);
     font-size: 14px;
     white-space: nowrap;
   }
 
   select {
     padding: 0.4em 0.8em;
-    background-color: #1a1a1a;
-    color: white;
-    border: 1px solid #444;
+    background-color: var(--surface);
+    color: var(--ink-800);
+    border: 1px solid var(--border);
     border-radius: 4px;
     cursor: pointer;
     font-size: 14px;
 
     &:hover {
-      border-color: #666;
+      border-color: var(--ink-400);
     }
 
     &:focus {
       outline: none;
-      border-color: #6a7bb4;
+      border-color: var(--euc-600);
     }
   }
 `;
@@ -198,18 +206,18 @@ const FilterDropdown = styled.div`
 // When a test has several results files and none is picked yet, make choosing one the obvious next step
 const ResultsFileDropdown = styled(FilterDropdown)<{ $needsChoice: boolean }>`
   flex-wrap: wrap;
-  border: 2px solid ${({ $needsChoice }) => $needsChoice ? "#6a7bb4" : "transparent"};
+  border: 2px solid ${({ $needsChoice }) => $needsChoice ? "var(--euc-600)" : "var(--border)"};
 
   label {
     font-weight: ${({ $needsChoice }) => $needsChoice ? "bold" : "normal"};
   }
 
   select {
-    border-color: ${({ $needsChoice }) => $needsChoice ? "#6a7bb4" : "#444"};
+    border-color: ${({ $needsChoice }) => $needsChoice ? "var(--euc-600)" : "var(--border)"};
   }
 
   .results-select-hint {
-    color: #c8c8c8;
+    color: var(--ink-500);
     font-size: 14px;
   }
 `;
@@ -221,9 +229,10 @@ const TableContainer = styled.div`
 `;
 
 const DataTable = styled.table`
-  color: white;
+  color: var(--ink-800);
   border-spacing: 0;
-  background-color: #2a2a2a;
+  background-color: var(--surface);
+  font-size: 13px;
   width: 100%;
   border-collapse: collapse;
 `;
@@ -231,9 +240,13 @@ const DataTable = styled.table`
 const Th = styled.th`
   padding: 8px 12px;
   text-align: left;
-  background-color: #1a1a1a;
-  border-bottom: 2px solid #444;
-  font-weight: bold;
+  background-color: var(--paper-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-500);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
   white-space: nowrap;
   position: sticky;
   top: 0;
@@ -242,7 +255,7 @@ const Th = styled.th`
 
 const DataTd = styled.td`
   padding: 6px 12px;
-  border-bottom: 1px solid #444;
+  border-bottom: 1px solid var(--border);
   white-space: nowrap;
   max-width: 250px;
   overflow: hidden;
@@ -252,39 +265,33 @@ const DataTd = styled.td`
 `;
 
 const DataTr = styled.tr`
-  &:nth-child(even) {
-    background: #333;
-  }
   &:hover {
-    background: #404040;
+    background: var(--row-hover);
   }
 `;
 
 const DownloadButton = styled.button`
-  background-color: #4CAF50;
-  color: white;
-  padding: 10px 20px;
-  border: none;
-  border-radius: 4px;
+  background-color: var(--euc-600);
+  color: var(--on-accent);
+  padding: 8px 14px;
+  border: 1px solid var(--euc-600);
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 14px;
-  font-weight: bold;
+  font-size: 13px;
+  font-weight: 600;
   margin-bottom: 1em;
-  transition: background-color 0.3s;
+  transition: background-color 0.15s;
 
-  &:hover {
-    background-color: #45a049;
-  }
-
-  &:active {
-    background-color: #3d8b40;
+  &:hover, &:active {
+    background-color: var(--euc-700);
+    border-color: var(--euc-700);
   }
 `;
 
 const SectionHeading = styled.h1`
   a.anchor-link {
     margin-left: 0.4em;
-    color: #666;
+    color: var(--ink-400);
     text-decoration: none;
     font-size: 0.7em;
     vertical-align: middle;
@@ -292,7 +299,7 @@ const SectionHeading = styled.h1`
     transition: opacity 0.15s;
 
     &:hover {
-      color: #6a7bb4;
+      color: var(--euc-600);
     }
   }
 
@@ -304,7 +311,7 @@ const SectionHeading = styled.h1`
 const SectionHeadingH2 = styled.h2`
   a.anchor-link {
     margin-left: 0.4em;
-    color: #666;
+    color: var(--ink-400);
     text-decoration: none;
     font-size: 0.7em;
     vertical-align: middle;
@@ -312,7 +319,7 @@ const SectionHeadingH2 = styled.h2`
     transition: opacity 0.15s;
 
     &:hover {
-      color: #6a7bb4;
+      color: var(--euc-600);
     }
   }
 
@@ -605,7 +612,7 @@ interface ChartPanelProps {
 const ChartPanel: React.FC<ChartPanelProps> = ({ title, chartRef, chart, hiddenDatasets, onToggleDataset }) => {
   return (
     <QuadPanel>
-      <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>{title}</h3>
+      <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-500)" }}>{title}</h3>
       <ChartBox>
         <canvas ref={chartRef} />
       </ChartBox>
@@ -1718,7 +1725,11 @@ export const TestResults = React.memo(({ testData, initialResultsIndex, onResult
       {testData &&
         testData.resultsFileLocation &&
         testData.resultsFileLocation.length > 0 && (
-          <ResultsFileDropdown data-testid="results-file-dropdown" $needsChoice={!state.resultsPath && testData.resultsFileLocation.length > 1}>
+          <ResultsFileDropdown
+            data-testid="results-file-dropdown"
+            data-needs-choice={!state.resultsPath && testData.resultsFileLocation.length > 1}
+            $needsChoice={!state.resultsPath && testData.resultsFileLocation.length > 1}
+          >
             <label htmlFor="results-file-select">Results File:</label>
             <select
               id="results-file-select"
@@ -1762,7 +1773,7 @@ export const TestResults = React.memo(({ testData, initialResultsIndex, onResult
               <>
                 {" "}
                 <Button onClick={onClearMerge} theme={{...defaultButtonTheme, buttonFontSize: "1.2rem"}}>Clear Merge</Button>
-                <span style={{ marginLeft: "0.8em", fontSize: "0.9em", color: "#76b7b2" }}>
+                <span style={{ marginLeft: "0.8em", fontSize: "0.9em", color: "var(--euc-600)" }}>
                   Merged view: {state.mergedTestIds.join(", ")}
                 </span>
               </>
@@ -2064,7 +2075,7 @@ export const FinalResultsTable = React.memo(({ displayData }: TableProps) => {
                 <a
                   href={`#${row.anchorId}`}
                   title="Jump to endpoint detail"
-                  style={{ color: "#666", textDecoration: "none", fontSize: "0.85em" }}
+                  style={{ color: "var(--ink-400)", textDecoration: "none", fontSize: "0.85em" }}
                   onClick={(e) => handleAnchorClick(e, row.anchorId)}
                 >#</a>
               </DataTd>

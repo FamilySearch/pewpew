@@ -13,6 +13,42 @@ export const Button = styled.button<{ theme: LinkButtonTheme }>`
   height: ${(props) => props.theme.buttonHeight};
   text-align: center;
   margin: ${(props) => props.theme.buttonMargin};
+  /* Quala button (mockup .btn): outlined surface; data-emphasis="high" is primary, "low" is ghost */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--ink-800);
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s;
+  &:hover:not(:disabled) {
+    border-color: var(--ink-400);
+    background-color: var(--hover-surface);
+  }
+  &:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+  }
+  &[data-emphasis="high"] {
+    background-color: var(--inverse-bg);
+    border-color: var(--inverse-bg);
+    color: var(--inverse-fg);
+  }
+  &[data-emphasis="high"]:hover:not(:disabled) {
+    background-color: var(--inverse-hover);
+    border-color: var(--inverse-hover);
+  }
+  &[data-emphasis="low"] {
+    background-color: transparent;
+    border-color: transparent;
+  }
 `;
 
 export interface LinkButtonTheme {
@@ -22,7 +58,7 @@ export interface LinkButtonTheme {
   buttonMargin?: string;
 }
 
-export const defaultButtonTheme: LinkButtonTheme = { buttonFontSize: ".8rem", buttonWidth: "fit-content", buttonHeight: "fit-content", buttonMargin: "0 auto" };
+export const defaultButtonTheme: LinkButtonTheme = { buttonFontSize: "13px", buttonWidth: "fit-content", buttonHeight: "fit-content", buttonMargin: "0 auto" };
 
 // What this returns or calls from the parents
 export interface LinkButtonProps {

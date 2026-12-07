@@ -28,7 +28,8 @@ const config: StorybookConfig = {
       "util": false,
       "path": false,
       "assert": false,
-      "crypto": false
+      "crypto": false,
+      "os": false
     };
     if (!webpackConfig.experiments) { webpackConfig.experiments = {}; }
     webpackConfig.experiments.asyncWebAssembly = true;

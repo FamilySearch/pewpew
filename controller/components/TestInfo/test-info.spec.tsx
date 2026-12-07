@@ -8,7 +8,7 @@ vi.mock("axios", () => ({
 vi.mock("next/router", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), pathname: "/", query: {} }) }));
 
 import { AuthPermission, TestData } from "../../types";
-import TestInfo, { canDownloadTestFiles } from ".";
+import TestInfo, { canDownloadTestFiles, formatDuration, getTestProgress } from ".";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 
@@ -282,5 +282,44 @@ describe("TestInfo Component", () => {
     it("returns false when userId is undefined and user is not Admin", () => {
       expect(canDownloadTestFiles(AuthPermission.ReadOnly, undefined, "user@example.com")).toBe(false);
     });
+  });
+});
+
+describe("test progress", () => {
+  const start = new Date("2024-01-15T12:00:00Z").getTime();
+  const running: TestData = { ...baseTestData, status: TestStatus.Running, startTime: start, endTime: start + 10 * 60 * 1000 };
+
+  it("formats durations", () => {
+    expect(formatDuration(9000)).toBe("9s");
+    expect(formatDuration(252000)).toBe("4m 12s");
+    expect(formatDuration(3900000)).toBe("1h 5m");
+  });
+
+  it("computes percent, elapsed and remaining for a running test", () => {
+    const progress = getTestProgress(running, start + 4 * 60 * 1000);
+    expect(progress).toMatchObject({ tone: "running", percent: 40, indeterminate: false, headline: "40%" });
+    expect(progress?.detail).toBe("4m 0s elapsed · 6m 0s remaining");
+  });
+
+  it("caps at 100% past the expected end", () => {
+    expect(getTestProgress(running, start + 20 * 60 * 1000)).toMatchObject({ percent: 100, detail: expect.stringContaining("wrapping up") });
+  });
+
+  it("is indeterminate while queued or without an end time", () => {
+    expect(getTestProgress({ ...baseTestData, status: TestStatus.Created }, start)?.indeterminate).toBe(true);
+    expect(getTestProgress({ ...running, endTime: undefined }, start + 1000)?.indeterminate).toBe(true);
+  });
+
+  it("counts down to a scheduled start and fills for finished or failed", () => {
+    const scheduled = { ...baseTestData, status: TestStatus.Scheduled, startTime: start + 90 * 1000 };
+    expect(getTestProgress(scheduled, start)?.detail).toBe("Starts in 1m 30s");
+    expect(getTestProgress({ ...running, status: TestStatus.Finished }, start)).toMatchObject({ tone: "done", percent: 100, detail: "Completed in 10m 0s" });
+    expect(getTestProgress({ ...running, status: TestStatus.Failed }, start)).toMatchObject({ tone: "failed", percent: 100 });
+    expect(getTestProgress({ ...baseTestData, status: TestStatus.Unknown }, start)).toBeUndefined();
+  });
+
+  it("renders a progressbar for a running test", () => {
+    render(<TestInfo testData={{ ...running, startTime: Date.now() - 60 * 1000, endTime: Date.now() + 60 * 1000 }} />);
+    expect(screen.getByRole("progressbar", { name: "Test progress" })).toBeInTheDocument();
   });
 });

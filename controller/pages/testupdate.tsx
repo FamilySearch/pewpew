@@ -16,6 +16,7 @@ import {
   isTestManagerMessage,
   isYamlFile
 } from "../src/clientutil";
+import { ActionButton } from "../components/LinkButton";
 import DropFile from "../components/DropFile";
 import FilesList from "../components/FilesList";
 import { H1 } from "../components/Headers";
@@ -43,13 +44,7 @@ const ButtonDiv = styled(Div)`
   align-items: center;
   justify-content: center;
 `;
-const UpdateYamlButton = styled.button`
-  font-size: 1.25rem;
-  width: 200px;
-  height: 50px;
-  text-align: center;
-  margin: 10px;
-`;
+const UpdateYamlButton = ActionButton;
 
 // What this returns or calls from the parents
 export interface TestUpdateProps {
@@ -99,7 +94,7 @@ const TestUpdate = ({ testId, authPermission }: TestUpdateProps) => {
   };
 
   const onRemoveFile = (event: React.MouseEvent<HTMLButtonElement>) => {
-    const button: HTMLButtonElement = event.target as HTMLButtonElement;
+    const button: HTMLButtonElement = event.currentTarget;
     const filename: string | undefined = button.name;
     if (!filename) { return; }
     if (isYamlFile(filename)) {
@@ -204,8 +199,8 @@ const TestUpdate = ({ testId, authPermission }: TestUpdateProps) => {
                       <Info>File Uploading: {state.uploadProgress}%</Info>
                     </Column>
                   : <>
-                      <UpdateYamlButton data-testid="update-yaml-button" type="submit">Update Yaml File</UpdateYamlButton>
-                      <LinkButton theme={{ buttonFontSize: "1.25rem", buttonWidth: "200px", buttonHeight: "50px" , buttonMargin: "10px"}}
+                      <UpdateYamlButton data-emphasis="high" data-testid="update-yaml-button" type="submit">Update Yaml File</UpdateYamlButton>
+                      <LinkButton theme={{ buttonMargin: "10px" }}
                         href={PAGE_TEST_STATUS_FORMAT(testId)}>Back to Test Status</LinkButton>
                     </>
                 }

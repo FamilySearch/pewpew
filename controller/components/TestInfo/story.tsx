@@ -205,6 +205,29 @@ export const Default = () => (
   </React.Fragment>
 );
 
+/** A running test about 40% through its expected run time, with the live progress bar */
+export const RunningWithProgress = {
+  render: () => (
+    <React.Fragment>
+      <GlobalStyle />
+      <TestInfo
+        authPermission={AuthPermission.Admin}
+        testData={{
+          testId: "progressdemo20260101T120000000",
+          s3Folder: "progressdemo/20260101T120000000",
+          status: TestStatus.Running,
+          startTime: Date.now() - 4 * 60 * 1000,
+          endTime: Date.now() + 6 * 60 * 1000,
+          hostname: "agent-01",
+          queueName: "dev",
+          version: latestPewPewVersion
+        }}
+      />
+    </React.Fragment>
+  ),
+  name: "RunningWithProgress"
+};
+
 export const WithEndTime = {
   render: () => (
     <React.Fragment>

@@ -71,7 +71,7 @@ describe("Layout Component", () => {
       </Layout>
     );
     const titleEl = document.querySelector("title");
-    expect(titleEl?.textContent).toBe("PewPew as a Service - Run your load tests!");
+    expect(titleEl?.textContent).toBe("Quala - PewPew Load Testing");
   });
 
   it("hides admin link when authPermission is undefined", () => {

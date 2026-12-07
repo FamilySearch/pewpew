@@ -1,19 +1,11 @@
+import styled, { css } from "styled-components";
 import Link from "next/link";
 import React from "react";
 import type { Route } from "next";
 import { formatPageHref } from "../../src/clientutil";
-import styled from "styled-components";
 
-export const Button = styled.button<{ theme: LinkButtonTheme }>`
-  // Styled Components "patch" version broke typing:
-  // https://github.com/styled-components/styled-components/issues/5572
-  // But we may have to replace it because of https://github.com/styled-components/styled-components/issues/5573
-  font-size: ${(props) => props.theme.buttonFontSize};
-  width: ${(props) => props.theme.buttonWidth};
-  height: ${(props) => props.theme.buttonHeight};
-  text-align: center;
-  margin: ${(props) => props.theme.buttonMargin};
-  /* Quala button (mockup .btn): outlined surface; data-emphasis="high" is primary, "low" is ghost */
+/* Quala button (mockup .btn): outlined surface; data-emphasis="high" is primary, "low" is ghost */
+const quala = css`
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -49,11 +41,75 @@ export const Button = styled.button<{ theme: LinkButtonTheme }>`
     background-color: transparent;
     border-color: transparent;
   }
+  &[data-emphasis="danger"] {
+    background-color: var(--bad);
+    border-color: var(--bad);
+    color: var(--on-accent);
+  }
+  &[data-emphasis="danger"]:hover:not(:disabled) {
+    background-color: var(--bad);
+    border-color: var(--bad);
+    filter: brightness(1.08);
+  }
+`;
+
+/**
+ * Every button is one size: 13px text, 34px minimum height. The theme only sets the margin now; the
+ * old per-button font size, width and height are ignored so buttons stay uniform across pages.
+ */
+export const Button = styled.button<{ theme?: LinkButtonTheme }>`
+  font-size: 13px;
+  width: fit-content;
+  text-align: center;
+  margin: ${(props) => props.theme?.buttonMargin ?? "0 auto"};
+  ${quala}
+`;
+
+/** A standard-size Quala button. data-emphasis: "high" is the primary action, "danger" a destructive one, "low" a ghost. */
+export const ActionButton = styled.button`
+  font-size: 13px;
+  ${quala}
+`;
+
+/** Square icon-only button (delete, etc.). Pass an aria-label. data-tone="danger" turns it red on hover. */
+export const IconButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-500);
+  cursor: pointer;
+  transition: background-color .15s, color .15s, border-color .15s;
+  &:hover:not(:disabled) {
+    background-color: var(--hover-surface);
+    color: var(--ink-900);
+  }
+  &[data-tone="danger"]:hover:not(:disabled) {
+    background-color: var(--bad-bg);
+    border-color: var(--bad);
+    color: var(--bad);
+  }
+  &:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+  }
+  /* Clicks land on the button, not the svg, so handlers can read event.currentTarget */
+  svg {
+    pointer-events: none;
+  }
 `;
 
 export interface LinkButtonTheme {
+  /** @deprecated ignored: every button is the same size */
   buttonFontSize?: string;
+  /** @deprecated ignored: every button is the same size */
   buttonWidth?: string;
+  /** @deprecated ignored: every button is the same size */
   buttonHeight?: string;
   buttonMargin?: string;
 }

@@ -22,6 +22,7 @@ import {
   setCookies,
   validateUrlDomain
 } from "../src/authserver";
+import { ActionButton } from "../components/LinkButton";
 import Div from "../components/Div";
 import { H1 } from "../components/Headers";
 import { JSX } from "react";
@@ -35,11 +36,7 @@ const LoginColumn = styled(Div)`
   text-align: center;
   justify-content: flex-start;
 `;
-const LoginButton = styled.button`
-  width: 250px;
-  height: 50px;
-  text-align: center;
-`;
+const LoginButton = ActionButton;
 
 // What this returns or calls from the parents
 export interface LoginProps {
@@ -74,10 +71,10 @@ const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element =>
         <div>{errorLoading}</div>
         {extraErrorMessage && <><div>&nbsp;</div><div>{extraErrorMessage}</div></>}
       </LoginColumn></Danger>}
-      {!token && redirectUrl && <a href={redirectUrl}><LoginButton>Login to run performance tests</LoginButton></a>}
+      {!token && redirectUrl && <a href={redirectUrl}><LoginButton data-emphasis="high">Login to run performance tests</LoginButton></a>}
       <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
       <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
-      {!token && <Alert>If you encounter extended issues, try&nbsp;<button onClick={clearCookies}>Clearing your Cookies</button></Alert>}
+      {!token && <Alert>If you encounter extended issues, try&nbsp;<ActionButton onClick={clearCookies}>Clearing your Cookies</ActionButton></Alert>}
     </LoginColumn>
   );
 };

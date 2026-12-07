@@ -16,6 +16,7 @@ import { H1, H3 } from "../components/Headers";
 import { LogLevel, log } from "../src/log";
 import axios, { AxiosResponse } from "axios";
 import { formatError, formatPageHref } from "../src/clientutil";
+import { ActionButton } from "../components/LinkButton";
 import { Danger } from "../components/Alert";
 import Div from "../components/Div";
 import Layout from "../components/Layout";
@@ -186,9 +187,9 @@ const NotesPage = ({ authPermission, s3Folder: initialS3Folder, error: propsErro
             placeholder="Enter test name prefix..."
             style={{ minWidth: "300px" }}
           />
-          <button type="submit" data-testid="notes-search-button" disabled={loading}>
+          <ActionButton data-emphasis="high" type="submit" data-testid="notes-search-button" disabled={loading}>
             {loading ? "Searching..." : "Search"}
-          </button>
+          </ActionButton>
         </SearchForm>
 
         <H3>Open Notes by Test</H3>
@@ -209,9 +210,9 @@ const NotesPage = ({ authPermission, s3Folder: initialS3Folder, error: propsErro
             onChange={(e) => setManualDateString(e.target.value)}
             placeholder="e.g. 20260324T120000000"
           />
-          <button data-testid="notes-open-button" onClick={handleManualOpen} disabled={!manualYamlFile || !manualDateString}>
+          <ActionButton data-emphasis="high" data-testid="notes-open-button" onClick={handleManualOpen} disabled={!manualYamlFile || !manualDateString}>
             Open Notes
-          </button>
+          </ActionButton>
         </ManualEntry>
 
         {error && <Danger>Error: {error}</Danger>}

@@ -5,8 +5,10 @@ import {
   Cell as TextCell
 } from "../Table";
 import { LogLevel, log } from "../../src/log";
+import { ActionButton } from "../LinkButton";
 import Div from "../Div";
 import { EnvironmentVariableItem } from "../EnvironmentVariableItem";
+import { PlusIcon } from "../Icons";
 import React from "react";
 import { Warning } from "../Alert";
 import styled from "styled-components";
@@ -15,10 +17,7 @@ const EnvironmentVariablesDiv = styled(Div)`
   flex-flow: column;
 `;
 
-const AddVariableButton = styled.button`
-  width: 200px;
-  height: 25px;
-  text-align: center;
+const AddVariableButton = styled(ActionButton)`
   margin: 1em;
 `;
 
@@ -58,7 +57,7 @@ export const EnvironmentVariablesList = ({
   };
 
   const removeItemHandler = (event: React.MouseEvent<HTMLButtonElement>) => {
-    const button: HTMLButtonElement = event.target as HTMLButtonElement;
+    const button: HTMLButtonElement = event.currentTarget;
     const name: string | undefined = button.name;
     if (name) {
       onRemove(name);
@@ -100,7 +99,7 @@ export const EnvironmentVariablesList = ({
   return (
     <EnvironmentVariablesDiv className="env-vars-div" data-testid="env-vars-list">
       <Div>
-        <AddVariableButton name="addenv" data-testid="add-env-var-button" onClick={addItemHandler}>Add Environment Variable</AddVariableButton>
+        <AddVariableButton name="addenv" data-testid="add-env-var-button" onClick={addItemHandler}><PlusIcon />Add Environment Variable</AddVariableButton>
       </Div>
       <br/>
       {environmentVariables.length > 0 && <>

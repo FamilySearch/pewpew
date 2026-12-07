@@ -9,8 +9,8 @@
  * - Side-by-side Final Results tables
  */
 
+import { ActionButton, Button } from "../LinkButton";
 import { BucketId, DataPoint, ParsedFileEntry } from "../TestResults/model";
-import { Button, defaultButtonTheme } from "../LinkButton";
 import { ComparisonResult, compareResults } from "../TestResults/comparison";
 import { ExcelResultRow, exportResultsToExcel } from "../../src/excelexport";
 import { LogLevel, log } from "../../src/log";
@@ -281,23 +281,9 @@ const TabContent = styled.div`
 `;
 
 /** Download button for Excel export */
-const DownloadButton = styled.button`
-  background-color: var(--euc-600);
-  color: var(--on-accent);
-  padding: 8px 16px;
-  border: 1px solid var(--euc-600);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
+const DownloadButton = styled(ActionButton)`
   margin-bottom: 0.5em;
-  transition: background-color 0.15s;
   width: 100%;
-
-  &:hover, &:active {
-    background-color: var(--euc-700);
-    border-color: var(--euc-700);
-  }
 `;
 
 const ColumnSelect = styled.div`
@@ -952,7 +938,7 @@ const FinalResultsTable: React.FC<TableProps> = ({ displayData, fileLabel = "Res
 
   return (
     <>
-      <DownloadButton onClick={exportToExcel}>
+      <DownloadButton data-emphasis="high" onClick={exportToExcel}>
         Download as Excel
       </DownloadButton>
       <ColumnSelect className="column-select-container">
@@ -1394,12 +1380,6 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           <p>Want AI to analyze the differences between these test runs? Click below.</p>
           <p>
             <Button
-              theme={{
-                ...defaultButtonTheme,
-                buttonWidth: "200px",
-                buttonHeight: "50px",
-                buttonFontSize: "18px"
-              }}
               onClick={aiAnalysis.openAnalysis}
               disabled={!hasMatchedEndpoints}
               style={{ cursor: hasMatchedEndpoints ? "pointer" : "not-allowed" }}

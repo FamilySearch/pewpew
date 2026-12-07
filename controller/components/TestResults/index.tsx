@@ -12,8 +12,8 @@
  */
 
 import { API_JSON, API_SEARCH, API_SEARCH_FORMAT, API_TEST_FORMAT } from "../../types";
+import { ActionButton, Button } from "../LinkButton";
 import { BucketId, DataPoint, ParsedFileEntry } from "./model";
-import { Button, defaultButtonTheme } from "../LinkButton";
 import {
   ChartBox,
   EndpointDiv,
@@ -38,6 +38,7 @@ import { cloneParsedEntries, detectOverlap, mergeResults, requestCountTimeSeries
 import { formatError, formatPageHref, isTestManagerMessage } from "../../src/clientutil";
 import { isAIAnalysisEnabled, useAIAnalysis } from "../AIAnalysisModal/useAIAnalysis";
 import { Chart } from "chart.js";
+import { ChartPointOverlay } from "./ChartPointOverlay";
 import { Danger } from "../Alert";
 import { MergeSearchModal } from "./MergeSearchModal";
 import { TestResultsCompare } from "../TestResultsCompare";
@@ -52,6 +53,47 @@ const DEFAULT_AI_QUESTION = "Can you summarize the most important facts about th
 
 const TimeTaken = styled.div`
   text-align: left;
+`;
+
+const StatRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0.5rem 0 1rem;
+`;
+
+const Stat = styled.div`
+  flex: 1 1 200px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+`;
+
+const StatLabel = styled.div`
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+`;
+
+const StatValue = styled.div`
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-900);
+  font-variant-numeric: tabular-nums;
+`;
+
+const CompareActions = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 1rem;
+  color: var(--ink-600, var(--ink-500));
+  font-size: 13.5px;
 `;
 
 const CanvasBox = styled.div`
@@ -271,22 +313,8 @@ const DataTr = styled.tr`
   }
 `;
 
-const DownloadButton = styled.button`
-  background-color: var(--euc-600);
-  color: var(--on-accent);
-  padding: 8px 14px;
-  border: 1px solid var(--euc-600);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
+const DownloadButton = styled(ActionButton)`
   margin-bottom: 1em;
-  transition: background-color 0.15s;
-
-  &:hover, &:active {
-    background-color: var(--euc-700);
-    border-color: var(--euc-700);
-  }
 `;
 
 const SectionHeading = styled.h1`
@@ -1768,26 +1796,28 @@ export const TestResults = React.memo(({ testData, initialResultsIndex, onResult
               <a href="#time-taken" className="anchor-link" onClick={(e) => handleAnchorClick(e, "time-taken")}>#</a>
             </SectionHeading>
           </div>
-          <p>
-            {state.minMaxTime?.startTime} to {state.minMaxTime?.endTime}
-          </p>
-          <p>Total time: {state.minMaxTime?.deltaTime}</p>
-          <p>
-            Compare results with: <Button onClick={onPriorTestSearch} theme={{...defaultButtonTheme, buttonFontSize: "1.2rem"}}>Prior Test</Button>
-            {" "}
-            <Button onClick={onMergeSearch} theme={{...defaultButtonTheme, buttonFontSize: "1.2rem"}}>Merge Results</Button>
+          <StatRow>
+            <Stat><StatLabel>Started</StatLabel><StatValue>{state.minMaxTime?.startTime}</StatValue></Stat>
+            <Stat><StatLabel>Ended</StatLabel><StatValue>{state.minMaxTime?.endTime}</StatValue></Stat>
+            <Stat><StatLabel>Total time</StatLabel><StatValue>{state.minMaxTime?.deltaTime}</StatValue></Stat>
+          </StatRow>
+          <CompareActions>
+            <span>Compare results with:</span>
+            <Button theme={{ buttonMargin: "0" }} onClick={onPriorTestSearch}>Prior Test</Button>
+            <Button theme={{ buttonMargin: "0" }} onClick={onMergeSearch}>Merge Results</Button>
             {state.mergedData && (
               <>
-                {" "}
-                <Button onClick={onClearMerge} theme={{...defaultButtonTheme, buttonFontSize: "1.2rem"}}>Clear Merge</Button>
-                <span style={{ marginLeft: "0.8em", fontSize: "0.9em", color: "var(--euc-600)" }}>
+                <Button theme={{ buttonMargin: "0" }} onClick={onClearMerge}>Clear Merge</Button>
+                <span style={{ color: "var(--euc-700)" }}>
                   Merged view: {state.mergedTestIds.join(", ")}
                 </span>
               </>
             )}
-          </p>
+          </CompareActions>
           {/* This is the compare search modal */}
           <TestsListModal ref={compareSearchModalRef} tests={state.compareTests} onClick={onPriorTestLoad} />
+          {/* Values at the time a chart was clicked */}
+          <ChartPointOverlay />
           {/* AI Analysis Modal */}
           {aiAnalysisEnabled && <AIAnalysisModal {...aiAnalysis.modalProps} />}
           {/* This is the merge results search modal */}
@@ -1810,12 +1840,6 @@ export const TestResults = React.memo(({ testData, initialResultsIndex, onResult
             <p>Want to know more about your test results? Click below.</p>
             <p>
               <Button
-                theme={{
-                  ...defaultButtonTheme,
-                  buttonWidth: "180px",
-                  buttonHeight: "50px",
-                  buttonFontSize: "18px"
-                }}
                 onClick={aiAnalysis.openAnalysis}
                 style={{
                   cursor: "pointer"
@@ -2051,7 +2075,7 @@ export const FinalResultsTable = React.memo(({ displayData }: TableProps) => {
 
   return (
     <>
-      <DownloadButton onClick={exportToExcel}>
+      <DownloadButton data-emphasis="high" onClick={exportToExcel}>
         Download as Excel
       </DownloadButton>
       <TableContainer>
@@ -2338,9 +2362,9 @@ const Endpoint = React.memo(({ bucketId, dataPoints, anchorId }: EndpointProps) 
         <FlexRow>
         <RttDiv>
           <h3>RTT Stats</h3>
-          <button onClick={() => rttChart && toggleChart(rttChart)} disabled={!rttChart}>
+          <ActionButton onClick={() => rttChart && toggleChart(rttChart)} disabled={!rttChart}>
             Switch to {rttButtonDisplay}
-          </button>
+          </ActionButton>
           <EndpointDiv2>
             <CanvasBox>
               <canvas ref={rttCanvas} />
@@ -2349,9 +2373,9 @@ const Endpoint = React.memo(({ bucketId, dataPoints, anchorId }: EndpointProps) 
         </RttDiv>
         <EndpointDiv1>
           <h3>HTTP Status Counts and Errors</h3>
-          <button onClick={() => totalChart && toggleChart(totalChart)} disabled={!totalChart}>
+          <ActionButton onClick={() => totalChart && toggleChart(totalChart)} disabled={!totalChart}>
             Switch to {totalButtonDisplay}
-          </button>
+          </ActionButton>
           <EndpointDiv2>
             <CanvasBox>
               <canvas ref={totalCanvas} />

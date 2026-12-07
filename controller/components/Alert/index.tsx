@@ -37,4 +37,24 @@ export const Info = styled(Alert)`
   border-color: var(--border);
 `;
 
+/** Bold heading line inside an alert */
+export const AlertTitle = styled.div`
+  font-weight: 600;
+  margin-bottom: 4px;
+`;
+
+/** Bulleted messages inside an alert, in a readable monospace with wrapping */
+export const AlertList = styled.ul`
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  li + li {
+    margin-top: 4px;
+  }
+`;
+
 export default Alert;

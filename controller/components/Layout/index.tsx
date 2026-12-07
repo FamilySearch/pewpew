@@ -256,15 +256,15 @@ const Main = styled.main`
 /** The Quala robot koala mark, from the approved mockup */
 export const QualaMark = () => (
   <svg viewBox="0 0 64 64" aria-hidden="true" data-testid="quala-mark">
-    <path d="M32 15V8.5" stroke="#1C1F22" strokeWidth="2.5" strokeLinecap="round" />
-    <path d="M32 8.5c1.4-5 6.8-7.6 11-6.6-1.1 4.7-6 7.7-11 6.6z" fill="#6A9A7B" />
-    <path d="M32.6 8 40.5 3.2" stroke="#3F6650" strokeWidth=".9" strokeLinecap="round" />
-    <circle cx="13.5" cy="24" r="11" fill="#E9E4D9" stroke="#1C1F22" strokeWidth="2.5" />
-    <circle cx="13.5" cy="24" r="5.6" fill="#A9C9B2" stroke="#3F6650" strokeWidth="1.2" />
-    <circle cx="13.5" cy="24" r="2" fill="#3F6650" />
-    <circle cx="50.5" cy="24" r="11" fill="#E9E4D9" stroke="#1C1F22" strokeWidth="2.5" />
-    <circle cx="50.5" cy="24" r="5.6" fill="#A9C9B2" stroke="#3F6650" strokeWidth="1.2" />
-    <circle cx="50.5" cy="24" r="2" fill="#3F6650" />
+    <path d="M32 15V9.6" stroke="#9C8F7C" strokeWidth="2.5" strokeLinecap="round" />
+    <rect x="28.3" y="2.3" width="7.4" height="7.4" rx="0.6" fill="#FFFFFF" stroke="#6A9A7B" strokeWidth="2.2" />
+    {[13.5, 50.5].map((cx) => (
+      <g key={cx}>
+        <rect x={cx - 10.5} y="12.5" width="21" height="21" rx="5" fill="#E9E4D9" stroke="#1C1F22" strokeWidth="2.5" />
+        <rect x={cx - 5.6} y="17.4" width="11.2" height="11.2" rx="2.8" fill="#A9C9B2" stroke="#3F6650" strokeWidth="1.2" />
+        <rect x={cx - 2.1} y="20.9" width="4.2" height="4.2" rx="1.1" fill="#3F6650" />
+      </g>
+    ))}
     <rect x="14" y="15" width="36" height="40" rx="17" fill="#F4F0E6" stroke="#1C1F22" strokeWidth="2.5" />
     <path d="M32 16v4.5" stroke="#A9AEB2" strokeWidth="1.4" strokeLinecap="round" />
     <rect x="18.5" y="27" width="27" height="9.5" rx="4.75" fill="#1C1F22" />
@@ -322,7 +322,7 @@ export interface LayoutProps {
 }
 
 export const Layout = ({
-    title = "PewPew as a Service - Run your load tests!",
+    title = "Quala - PewPew Load Testing",
     children,
     authPermission,
     otherControllers = OTHER_CONTROLLERS_DEFAULT
@@ -364,12 +364,13 @@ export const Layout = ({
       <Head>
         <title>{title}</title>
         <link rel="apple-touch-icon" sizes="180x180" href={formatAssetHref("/img/apple-touch-icon.png")}/>
+        <link rel="icon" type="image/svg+xml" href={formatAssetHref("/img/quala-icon.svg")}/>
         <link rel="icon" type="image/png" sizes="32x32" href={formatAssetHref("/img/favicon-32x32.png")}/>
         <link rel="icon" type="image/png" sizes="16x16" href={formatAssetHref("/img/favicon-16x16.png")}/>
         <link rel="manifest" href={formatAssetHref("/img/site.webmanifest")}/>
-        <link rel="mask-icon" href={formatAssetHref("/img/safari-pinned-tab.svg")} color="#5bbad5"/>
+        <link rel="mask-icon" href={formatAssetHref("/img/safari-pinned-tab.svg")} color="#1C1F22"/>
         <link rel="shortcut icon" href={formatAssetHref("/img/favicon.ico")}/>
-        <meta name="msapplication-TileColor" content="#da532c"/>
+        <meta name="msapplication-TileColor" content="#1C1F22"/>
         <meta name="msapplication-config" content="/img/browserconfig.xml"/>
         <meta name="theme-color" content="#1C1F22"/>
       </Head>

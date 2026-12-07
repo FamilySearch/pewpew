@@ -59,12 +59,8 @@ const visuallyHidden: React.CSSProperties = {
   border: 0
 };
 
-const actionTheme = (buttonWidth: string) => ({
-  ...defaultButtonTheme,
-  buttonWidth,
-  buttonHeight: "60px",
-  buttonFontSize: "15px"
-});
+// Same standard button size as everywhere else; only the margin comes from the theme
+const actionTheme = () => ({ ...defaultButtonTheme });
 
 // Reports lean on tables and headings, which render unstyled and cramped by default
 const cellStyle: React.CSSProperties = {
@@ -294,7 +290,7 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
         <Button
           onClick={onSendMessage}
           disabled={sendDisabled}
-          theme={actionTheme("150px")}
+          theme={actionTheme()}
           style={{ cursor: sendDisabled ? "not-allowed" : "pointer" }}
         >
           {isAnalyzing ? "🔄 Sending..." : "💬 Send"}
@@ -342,12 +338,12 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
           <Button
             onClick={onGenerateReport}
             disabled={reportDisabled}
-            theme={actionTheme("180px")}
+            theme={actionTheme()}
             style={{ cursor: reportDisabled ? "not-allowed" : "pointer" }}
           >
             {isGeneratingReport ? "🔄 Regenerating..." : "🔄 Regenerate"}
           </Button>
-          <Button onClick={onDownloadReport} theme={actionTheme("180px")} style={{ cursor: "pointer" }}>
+          <Button onClick={onDownloadReport} theme={actionTheme()} style={{ cursor: "pointer" }}>
             💾 Download (.md)
           </Button>
         </div>
@@ -360,7 +356,7 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
           <Button
             onClick={onGenerateReport}
             disabled={reportDisabled}
-            theme={actionTheme("200px")}
+            theme={actionTheme()}
             style={{ cursor: reportDisabled ? "not-allowed" : "pointer" }}
           >
             {isGeneratingReport ? "🔄 Generating..." : "📄 Generate report"}

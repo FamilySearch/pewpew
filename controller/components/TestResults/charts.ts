@@ -2,6 +2,7 @@ import {
   Chart,
   ChartDataset,
   ChartEvent,
+  ChartType,
   ChartTypeRegistry,
   Filler,
   Legend,
@@ -16,7 +17,8 @@ import {
   TimeScale,
   Title,
   Tooltip,
-  TooltipModel
+  TooltipModel,
+  TooltipPositionerFunction
 } from "chart.js";
 import { LogLevel, log } from "../../src/log";
 import { ThemeName, chartTheme, getActiveTheme, onThemeChange, typeScale } from "../../src/theme/tokens";
@@ -38,6 +40,103 @@ function hideTooltipElement (): void {
  */
 export const externalTooltipPlugin = { id: "pewpewExternalTooltip", beforeDestroy: hideTooltipElement };
 
+/** Tooltip anchor that follows the pointer, as the line charts in the Perf QA dashboards do */
+declare module "chart.js" {
+  interface TooltipPositionerMap {
+    cursor: TooltipPositionerFunction<ChartType>;
+  }
+}
+/** Dashed vertical rule through the hovered time, drawn above the datasets while a tooltip is open. */
+export const crosshairPlugin = {
+  id: "pewpewCrosshair",
+  afterDatasetsDraw (chart: Chart): void {
+    const active = chart.tooltip?.getActiveElements?.() ?? [];
+    const x = active[0]?.element?.x;
+    if (!active.length || typeof x !== "number" || !Number.isFinite(x)) {
+      return;
+    }
+    const { ctx, chartArea } = chart;
+    if (x < chartArea.left || x > chartArea.right) {
+      return;
+    }
+    const color = getComputedStyle(document.documentElement).getPropertyValue("--ink-300").trim() || chart.options.color as string;
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = color;
+    ctx.moveTo(x, chartArea.top);
+    ctx.lineTo(x, chartArea.bottom);
+    ctx.stroke();
+    ctx.restore();
+  }
+};
+
+/** One series' value at a clicked time */
+export interface ChartPointRow { label: string; value: string; color: string }
+/** What a click on a chart reports. TestResults shows it in an overlay (ChartPointOverlay). */
+export interface ChartPointDetails { title: string; yLabel?: string; rows: ChartPointRow[] }
+export const CHART_POINT_EVENT = "pewpew-chart-point";
+
+/**
+ * Builds the details for the time a click landed on: every visible series with a value there, largest
+ * first, formatted by the chart's own tooltip label callback so units match the tooltip.
+ */
+export function chartPointDetails (chart: Chart, nativeEvent: Event): ChartPointDetails | undefined {
+  const elements = chart.getElementsAtEventForMode(nativeEvent, "index", { intersect: false }, false);
+  if (elements.length === 0) {
+    return undefined;
+  }
+  const labelCallback = chart.options.plugins?.tooltip?.callbacks?.label as ((context: unknown) => string | string[]) | undefined;
+  const rows: (ChartPointRow & { sort: number })[] = [];
+  let time: number | undefined;
+  for (const { datasetIndex, index } of elements) {
+    if (!chart.isDatasetVisible(datasetIndex)) {
+      continue;
+    }
+    const dataset = chart.data.datasets[datasetIndex] as ChartDataset<"line"> & { borderColor?: string };
+    const raw = dataset.data[index] as { x: number | Date; y: number } | null | undefined;
+    if (!raw || raw.y === null || raw.y === undefined || Number.isNaN(raw.y)) {
+      continue;
+    }
+    time ??= new Date(raw.x).getTime();
+    const text = labelCallback
+      ? [labelCallback({ chart, dataset, datasetIndex, dataIndex: index, raw, parsed: raw, label: "" })].flat().join(" ")
+      : `${dataset.label}: ${raw.y.toLocaleString()}`;
+    const split = text.lastIndexOf(": ");
+    rows.push({
+      label: split > 0 ? text.slice(0, split) : (dataset.label ?? ""),
+      value: split > 0 ? text.slice(split + 2) : text,
+      color: String(dataset.borderColor ?? ""),
+      sort: raw.y
+    });
+  }
+  if (rows.length === 0) {
+    return undefined;
+  }
+  rows.sort((a, b) => b.sort - a.sort);
+  const yTitle = (chart.options.scales?.y as { title?: { text?: string } } | undefined)?.title?.text;
+  return {
+    title: time === undefined ? "" : new Date(time).toLocaleString(),
+    yLabel: yTitle,
+    rows: rows.map(({ label, value, color }) => ({ label, value, color }))
+  };
+}
+
+/** Click on the plot: tell the page (the overlay listens), so no chart needs its own onClick. */
+export const clickDetailsPlugin = {
+  id: "pewpewClickDetails",
+  afterEvent (chart: Chart, args: { event: ChartEvent, inChartArea: boolean }): void {
+    if (args.event.type !== "click" || !args.inChartArea || !args.event.native) {
+      return;
+    }
+    const detail = chartPointDetails(chart, args.event.native);
+    if (detail) {
+      window.dispatchEvent(new CustomEvent<ChartPointDetails>(CHART_POINT_EVENT, { detail }));
+    }
+  }
+};
+
 // https://www.chartjs.org/docs/latest/getting-started/integration.html#bundlers-webpack-rollup-etc
 Chart.register(
   Filler,
@@ -50,8 +149,16 @@ Chart.register(
   Legend,
   Title,
   Tooltip,
-  externalTooltipPlugin
+  externalTooltipPlugin,
+  crosshairPlugin,
+  clickDetailsPlugin
 );
+if (Tooltip.positioners) {
+  Tooltip.positioners.cursor = (_items, eventPosition) => eventPosition;
+}
+if (Chart.defaults?.plugins?.tooltip) {
+  Chart.defaults.plugins.tooltip.position = "cursor";
+}
 
 /**
  * Chart palettes come from the Quala tokens (src/theme/tokens.ts) and follow the light/dark theme,
@@ -590,7 +697,7 @@ export function medianDurationChart (el: HTMLCanvasElement, allEndpoints: [strin
           external: externalTooltipHandler,
           mode: "index",
           intersect: false,
-          position: "nearest",
+          position: "cursor",
           filter: tooltipRowFilter,
           itemSort: tooltipRowSort,
           callbacks: {
@@ -680,7 +787,7 @@ export function worst5PercentChart (el: HTMLCanvasElement, allEndpoints: [string
           external: externalTooltipHandler,
           mode: "index",
           intersect: false,
-          position: "nearest",
+          position: "cursor",
           filter: tooltipRowFilter,
           itemSort: tooltipRowSort,
           callbacks: {
@@ -787,7 +894,7 @@ export function error5xxChart (el: HTMLCanvasElement, allEndpoints: [string, Dat
           external: externalTooltipHandler,
           mode: "index",
           intersect: false,
-          position: "nearest",
+          position: "cursor",
           filter: tooltipRowFilter,
           itemSort: tooltipRowSort,
           callbacks: {
@@ -894,7 +1001,7 @@ export function allErrorsChart (el: HTMLCanvasElement, allEndpoints: [string, Da
           external: externalTooltipHandler,
           mode: "index",
           intersect: false,
-          position: "nearest",
+          position: "cursor",
           filter: tooltipRowFilter,
           itemSort: tooltipRowSort,
           callbacks: {

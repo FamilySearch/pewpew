@@ -18,6 +18,7 @@ import {
   isTestManagerError,
   latestPewPewVersion
 } from "../src/clientutil";
+import { ActionButton } from "../components/LinkButton";
 import { CheckboxButton } from "../components/CheckboxButton";
 import DropFile from "../components/DropFile";
 import FilesList from "../components/FilesList";
@@ -49,11 +50,7 @@ const ButtonDiv = styled(Div)`
   align-items: center;
   justify-content: center;
 `;
-const UploadPewpewButton = styled.button`
-  width: 250px;
-  height: 50px;
-  text-align: center;
-`;
+const UploadPewpewButton = ActionButton;
 
 // What this returns or calls from the parents
 export interface AdminProps {
@@ -125,7 +122,7 @@ const Admin = ({ authPermission, versionInitalProps, error: propsError }: AdminP
       success: undefined,
       error: undefined
     });
-    const button: HTMLButtonElement = event.target as HTMLButtonElement;
+    const button: HTMLButtonElement = event.currentTarget;
     const filename: string | undefined = button.name;
     if (!filename) { return; }
     // additional file
@@ -308,7 +305,7 @@ const Admin = ({ authPermission, versionInitalProps, error: propsError }: AdminP
                     />
                     <Info>Files Changing: {state.uploadProgress}%</Info>
                   </Column>
-                : <UploadPewpewButton className="upload-pewpew-button" data-testid="upload-pewpew-button" type="submit">Upload PewPew</UploadPewpewButton>
+                : <UploadPewpewButton data-emphasis="high" className="upload-pewpew-button" data-testid="upload-pewpew-button" type="submit">Upload PewPew</UploadPewpewButton>
               }
             </ButtonDiv>
           </AdminColumn>
@@ -321,7 +318,7 @@ const Admin = ({ authPermission, versionInitalProps, error: propsError }: AdminP
         <ButtonDiv>
           {state.uploading
             ? <Info>Files Changing</Info>
-            : <UploadPewpewButton name="delete" data-testid="remove-pewpew-button" onClick={onClickHandlerDelete}>Remove PewPew Version</UploadPewpewButton>
+            : <UploadPewpewButton data-emphasis="danger" name="delete" data-testid="remove-pewpew-button" onClick={onClickHandlerDelete}>Remove PewPew Version</UploadPewpewButton>
           }
         </ButtonDiv>
         </AdminColumn>

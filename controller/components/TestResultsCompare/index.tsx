@@ -9,8 +9,8 @@
  * - Side-by-side Final Results tables
  */
 
+import { ActionButton, Button } from "../LinkButton";
 import { BucketId, DataPoint, ParsedFileEntry } from "../TestResults/model";
-import { Button, defaultButtonTheme } from "../LinkButton";
 import { ComparisonResult, compareResults } from "../TestResults/comparison";
 import { ExcelResultRow, exportResultsToExcel } from "../../src/excelexport";
 import { LogLevel, log } from "../../src/log";
@@ -23,6 +23,7 @@ import { Danger } from "../Alert";
 import dynamic from "next/dynamic";
 import { formatError } from "../../src/clientutil";
 import styled from "styled-components";
+import useThemeName from "../../src/theme/useThemeName";
 
 // Loaded only when AI Analysis is enabled and rendered, so deployments without it don't download react-markdown
 const AIAnalysisModal = dynamic(() => import("../AIAnalysisModal"), { ssr: false });
@@ -58,7 +59,7 @@ const H2 = styled.h2`
 /** Chart container with fixed height */
 const QuadPanel = styled.div`
   position: relative;
-  background-color: #2a2a2a;
+  background-color: var(--surface);
   border-radius: 4px;
   padding: 1em;
   display: flex;
@@ -93,7 +94,7 @@ const CustomLegend = styled.div`
   gap: 0.5em;
   margin-top: 1em;
   padding-top: 1em;
-  border-top: 1px solid #444;
+  border-top: 1px solid var(--border);
   justify-content: center;
 `;
 
@@ -106,7 +107,7 @@ const LegendItem = styled.div<{ $hidden?: boolean }>`
   opacity: ${props => props.$hidden ? 0.3 : 1};
   user-select: none;
   font-size: 11px;
-  color: #999;
+  color: var(--ink-500);
 
   &:hover {
     opacity: ${props => props.$hidden ? 0.5 : 0.8};
@@ -126,12 +127,12 @@ const ToggleContainer = styled.div`
   gap: 0.5em;
   margin: 1em 0 2em 0;
   padding: 1em;
-  background-color: #2a2a2a;
+  background-color: var(--surface);
   border-radius: 4px;
   width: fit-content;
 
   label {
-    color: white;
+    color: var(--ink-800);
     cursor: pointer;
     user-select: none;
   }
@@ -155,31 +156,31 @@ const FilterDropdown = styled.div`
   align-items: center;
   gap: 0.5em;
   padding: 1em;
-  background-color: #2a2a2a;
+  background-color: var(--surface);
   border-radius: 4px;
 
   label {
-    color: white;
+    color: var(--ink-800);
     font-size: 14px;
     white-space: nowrap;
   }
 
   select {
     padding: 0.4em 0.8em;
-    background-color: #1a1a1a;
-    color: white;
-    border: 1px solid #444;
+    background-color: var(--surface);
+    color: var(--ink-800);
+    border: 1px solid var(--border);
     border-radius: 4px;
     cursor: pointer;
     font-size: 14px;
 
     &:hover {
-      border-color: #666;
+      border-color: var(--ink-400);
     }
 
     &:focus {
       outline: none;
-      border-color: #6a7bb4;
+      border-color: var(--euc-600);
     }
   }
 `;
@@ -193,9 +194,9 @@ const TableContainer = styled.div`
 `;
 
 const DataTable = styled.table`
-  color: white;
+  color: var(--ink-800);
   border-spacing: 0;
-  background-color: #2a2a2a;
+  background-color: var(--surface);
   width: 100%;
   max-width: 100%;
   border-collapse: collapse;
@@ -205,19 +206,20 @@ const DataTable = styled.table`
 const Th = styled.th`
   padding: 4px 6px;
   text-align: left;
-  background-color: #1a1a1a;
-  border-bottom: 2px solid #444;
-  font-weight: bold;
+  background-color: var(--paper-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-500);
+  font-weight: 600;
   white-space: nowrap;
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 2;
   font-size: 10px;
 `;
 
 const DataTd = styled.td`
   padding: 4px 6px;
-  border-bottom: 1px solid #444;
+  border-bottom: 1px solid var(--border);
   white-space: nowrap;
   max-width: 200px;
   overflow: hidden;
@@ -227,11 +229,8 @@ const DataTd = styled.td`
 `;
 
 const DataTr = styled.tr`
-  &:nth-child(even) {
-    background: #333;
-  }
   &:hover {
-    background: #404040;
+    background: var(--row-hover);
   }
 `;
 
@@ -239,12 +238,12 @@ const DataTr = styled.tr`
 const ChangeValue = styled.span<{ $isPositive?: boolean; $isNegative?: boolean }>`
   color: ${props => {
     if (props.$isPositive) {
-      return "#4CAF50";
+      return "var(--good)";
     } // Green for improvements
     if (props.$isNegative) {
-      return "#f44336";
+      return "var(--bad)";
     } // Red for regressions
-    return "#999"; // Gray for no change
+    return "var(--ink-500)"; // Gray for no change
   }};
   font-weight: ${props => (props.$isPositive || props.$isNegative) ? "bold" : "normal"};
 `;
@@ -253,26 +252,26 @@ const ChangeValue = styled.span<{ $isPositive?: boolean; $isNegative?: boolean }
 const TabContainer = styled.div`
   display: flex;
   gap: 0;
-  border-bottom: 2px solid #444;
+  border-bottom: 2px solid var(--border);
   margin: 2em 0 1em 0;
 `;
 
 /** Individual tab button */
 const Tab = styled.button<{ $active?: boolean }>`
-  background-color: ${props => props.$active ? "#2a2a2a" : "#1a1a1a"};
-  color: ${props => props.$active ? "white" : "#999"};
+  /* Quala underline tabs (mockup .tabs) */
+  background-color: transparent;
+  color: ${props => props.$active ? "var(--ink-900)" : "var(--ink-500)"};
   border: none;
-  border-bottom: ${props => props.$active ? "2px solid #6a7bb4" : "2px solid transparent"};
-  padding: 1em 2em;
+  border-bottom: ${props => props.$active ? "2px solid var(--euc-600)" : "2px solid transparent"};
+  padding: 9px 14px;
   cursor: pointer;
-  font-size: 14px;
-  font-weight: ${props => props.$active ? "bold" : "normal"};
-  transition: all 0.2s;
-  margin-bottom: -2px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: color 0.15s, border-color 0.15s;
+  margin-bottom: -1px;
 
   &:hover {
-    background-color: #2a2a2a;
-    color: white;
+    color: var(--ink-900);
   }
 `;
 
@@ -282,26 +281,9 @@ const TabContent = styled.div`
 `;
 
 /** Download button for Excel export */
-const DownloadButton = styled.button`
-  background-color: #4CAF50;
-  color: white;
-  padding: 8px 16px;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: bold;
+const DownloadButton = styled(ActionButton)`
   margin-bottom: 0.5em;
-  transition: background-color 0.3s;
   width: 100%;
-
-  &:hover {
-    background-color: #45a049;
-  }
-
-  &:active {
-    background-color: #3d8b40;
-  }
 `;
 
 const ColumnSelect = styled.div`
@@ -310,19 +292,19 @@ const ColumnSelect = styled.div`
   gap: 0.5em;
   margin-bottom: 1em;
   padding: 0.75em;
-  background-color: #2a2a2a;
+  background-color: var(--surface);
   border-radius: 4px;
   position: relative;
 
   label {
-    color: #ccc;
+    color: var(--ink-700);
     font-size: 11px;
     font-weight: bold;
     white-space: nowrap;
   }
 
   .column-count {
-    color: #999;
+    color: var(--ink-500);
     font-size: 9px;
     font-style: italic;
   }
@@ -331,9 +313,9 @@ const ColumnSelect = styled.div`
 const DropdownButton = styled.button`
   flex: 1;
   padding: 0.5em 0.75em;
-  background-color: #1a1a1a;
-  color: white;
-  border: 1px solid #444;
+  background-color: var(--surface);
+  color: var(--ink-800);
+  border: 1px solid var(--border);
   border-radius: 4px;
   cursor: pointer;
   font-size: 10px;
@@ -344,12 +326,12 @@ const DropdownButton = styled.button`
   min-width: 200px;
 
   &:hover {
-    border-color: #666;
+    border-color: var(--ink-400);
   }
 
   &:focus {
     outline: none;
-    border-color: #6a7bb4;
+    border-color: var(--euc-600);
   }
 
   .arrow {
@@ -364,14 +346,14 @@ const DropdownMenu = styled.div<{ $isOpen: boolean }>`
   top: 100%;
   left: 0.75em;
   right: 0.75em;
-  background-color: #1a1a1a;
-  border: 1px solid #444;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 4px;
   margin-top: 0.25em;
   max-height: 300px;
   overflow-y: auto;
   z-index: 1000;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-2);
 `;
 
 const DropdownItem = styled.label`
@@ -381,11 +363,11 @@ const DropdownItem = styled.label`
   padding: 0.5em 0.75em;
   cursor: pointer;
   font-size: 10px;
-  color: #ccc;
+  color: var(--ink-700);
   transition: background-color 0.15s;
 
   &:hover {
-    background-color: #2a2a2a;
+    background-color: var(--surface);
   }
 
   input[type="checkbox"] {
@@ -398,7 +380,7 @@ const DropdownItem = styled.label`
 const SectionHeading = styled.h2`
   a.anchor-link {
     margin-left: 0.4em;
-    color: #666;
+    color: var(--ink-400);
     text-decoration: none;
     font-size: 0.7em;
     vertical-align: middle;
@@ -406,7 +388,7 @@ const SectionHeading = styled.h2`
     transition: opacity 0.15s;
 
     &:hover {
-      color: #6a7bb4;
+      color: var(--euc-600);
     }
   }
 
@@ -510,6 +492,7 @@ const mergeAllDataPoints = (dataPoints: DataPoint[]): DataPoint[] => {
 // ============================================================================
 
 const ComparisonRequestCountByEndpointChart: React.FC<{ displayData: ParsedFileEntry[]; mergeEndpoints: boolean }> = ({ displayData, mergeEndpoints }) => {
+  useThemeName(); // re-render legend swatches after restyleCharts on a theme switch
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const [chart, setChart] = useState<Chart>();
   const [hiddenDatasets, setHiddenDatasets] = useState<Set<number>>(new Set());
@@ -579,6 +562,7 @@ const ComparisonRequestCountByEndpointChart: React.FC<{ displayData: ParsedFileE
 };
 
 const ComparisonRequestCountByHostChart: React.FC<{ displayData: ParsedFileEntry[] }> = ({ displayData }) => {
+  useThemeName(); // re-render legend swatches after restyleCharts on a theme switch
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const [chart, setChart] = useState<Chart>();
   const [hiddenDatasets, setHiddenDatasets] = useState<Set<number>>(new Set());
@@ -647,6 +631,7 @@ const ComparisonRequestCountByHostChart: React.FC<{ displayData: ParsedFileEntry
 };
 
 const ComparisonRequestCountByFileChart: React.FC<{ timeSeries: { time: Date; count: number }[]; label: string }> = ({ timeSeries, label }) => {
+  useThemeName(); // re-render legend swatches after restyleCharts on a theme switch
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const [chart, setChart] = useState<Chart>();
   const [hiddenDatasets, setHiddenDatasets] = useState<Set<number>>(new Set());
@@ -715,6 +700,7 @@ interface ChartComponentProps {
 }
 
 const ComparisonChart: React.FC<ChartComponentProps> = ({ displayData, mergeEndpoints, chartType }) => {
+  useThemeName(); // re-render legend swatches after restyleCharts on a theme switch
   const canvasNodeRef = useRef<HTMLCanvasElement | null>(null);
   const [chart, setChart] = useState<Chart>();
   const [hiddenDatasets, setHiddenDatasets] = useState<Set<number>>(new Set());
@@ -952,7 +938,7 @@ const FinalResultsTable: React.FC<TableProps> = ({ displayData, fileLabel = "Res
 
   return (
     <>
-      <DownloadButton onClick={exportToExcel}>
+      <DownloadButton data-emphasis="high" onClick={exportToExcel}>
         Download as Excel
       </DownloadButton>
       <ColumnSelect className="column-select-container">
@@ -1372,7 +1358,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
     return (
       <Container>
         <H1>Performance Comparison</H1>
-        <p style={{ textAlign: "center", color: "#999" }}>
+        <p style={{ textAlign: "center", color: "var(--ink-500)" }}>
           Select two results files to compare
         </p>
       </Container>
@@ -1394,12 +1380,6 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           <p>Want AI to analyze the differences between these test runs? Click below.</p>
           <p>
             <Button
-              theme={{
-                ...defaultButtonTheme,
-                buttonWidth: "200px",
-                buttonHeight: "50px",
-                buttonFontSize: "18px"
-              }}
               onClick={aiAnalysis.openAnalysis}
               disabled={!hasMatchedEndpoints}
               style={{ cursor: hasMatchedEndpoints ? "pointer" : "not-allowed" }}
@@ -1453,19 +1433,19 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
       <ComparisonChartsGrid>
         <ChartColumn>
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {baselineLabel} - Request Count by Endpoint
             </h3>
             <ComparisonRequestCountByEndpointChart displayData={filteredBaselineData} mergeEndpoints={mergeEndpoints} />
           </div>
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {baselineLabel} - Request Count by Host
             </h3>
             <ComparisonRequestCountByHostChart displayData={filteredBaselineData} />
           </div>
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {baselineLabel} - Request Count by File
             </h3>
             <ComparisonRequestCountByFileChart timeSeries={baselineTimeSeries} label={baselineLabel} />
@@ -1473,19 +1453,19 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
         </ChartColumn>
         <ChartColumn>
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {comparisonLabel} - Request Count by Endpoint
             </h3>
             <ComparisonRequestCountByEndpointChart displayData={filteredComparisonData} mergeEndpoints={mergeEndpoints} />
           </div>
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {comparisonLabel} - Request Count by Host
             </h3>
             <ComparisonRequestCountByHostChart displayData={filteredComparisonData} />
           </div>
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {comparisonLabel} - Request Count by File
             </h3>
             <ComparisonRequestCountByFileChart timeSeries={comparisonTimeSeries} label={comparisonLabel} />
@@ -1502,7 +1482,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
       <ComparisonChartsGrid>
         <ChartColumn>
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {baselineLabel} - Median Duration
             </h3>
             <QuadPanel>
@@ -1515,7 +1495,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           </div>
 
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {baselineLabel} - Worst 5%
             </h3>
             <QuadPanel>
@@ -1528,7 +1508,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           </div>
 
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {baselineLabel} - 5xx Errors
             </h3>
             <QuadPanel>
@@ -1541,7 +1521,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           </div>
 
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {baselineLabel} - All Errors
             </h3>
             <QuadPanel>
@@ -1556,7 +1536,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
 
         <ChartColumn>
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {comparisonLabel} - Median Duration
             </h3>
             <QuadPanel>
@@ -1569,7 +1549,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           </div>
 
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {comparisonLabel} - Worst 5%
             </h3>
             <QuadPanel>
@@ -1582,7 +1562,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           </div>
 
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {comparisonLabel} - 5xx Errors
             </h3>
             <QuadPanel>
@@ -1595,7 +1575,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           </div>
 
           <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "#ccc" }}>
+            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
               {comparisonLabel} - All Errors
             </h3>
             <QuadPanel>
@@ -1626,7 +1606,7 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
               <a href="#compare-endpoint-comparison" className="anchor-link" onClick={(e) => handleAnchorClick(e, "compare-endpoint-comparison")}>#</a>
             </SectionHeading>
           </div>
-          <p style={{ textAlign: "center", color: "#999", marginBottom: "1em" }}>
+          <p style={{ textAlign: "center", color: "var(--ink-500)", marginBottom: "1em" }}>
             Per-endpoint metrics comparison (green = improvement, red = regression)
           </p>
           <ColumnSelect className="metric-select-container">

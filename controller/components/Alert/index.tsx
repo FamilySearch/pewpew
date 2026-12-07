@@ -1,48 +1,60 @@
 import { Div } from "../Div";
 import styled from "styled-components";
 
+// Quala alerts (mockup .alert): tinted background, matching border and text, all from theme tokens
 export const Alert = styled(Div)`
-  padding: .75rem 1.25rem;
-  border: 1px solid;
-  border-radius: .25rem;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   margin-bottom: .5rem;
   margin-top: .5rem;
+  font-size: 13px;
+  background-color: var(--paper-2);
+  color: var(--ink-700);
 `;
 
 export const Success = styled(Alert)`
-  color: rgb(168, 234, 183);
-  background-color: rgb(23, 54, 30);
-  border-top-color: rgb(41, 99, 54);
-  border-right-color: rgb(41, 99, 54);
-  border-bottom-color: rgb(41, 99, 54);
-  border-left-color: rgb(41, 99, 54);
+  color: var(--euc-700);
+  background-color: var(--euc-50);
+  border-color: var(--euc-300);
 `;
 
 export const Danger = styled(Alert)`
-  color: rgb(230, 155, 162);
-  background-color: rgb(64, 11, 16);
-  border-top-color: rgb(129, 23, 34);
-  border-right-color: rgb(129, 23, 34);
-  border-bottom-color: rgb(129, 23, 34);
-  border-left-color: rgb(129, 23, 34);
+  color: var(--bad);
+  background-color: var(--bad-bg);
+  border-color: var(--bad);
 `;
 
 export const Warning = styled(Alert)`
-  color: rgb(251, 219, 127);
-  background-color: rgb(81, 62, 0);
-  border-top-color: rgb(167, 126, 0);
-  border-right-color: rgb(167, 126, 0);
-  border-bottom-color: rgb(167, 126, 0);
-  border-left-color: rgb(167, 126, 0);
+  color: var(--warn-fg);
+  background-color: var(--warn-bg);
+  border-color: var(--warn-border);
 `;
 
 export const Info = styled(Alert)`
-  color: rgb(156, 230, 243);
-  background-color: rgb(18, 54, 60);
-  border-top-color: rgb(34, 101, 112);
-  border-right-color: rgb(34, 101, 112);
-  border-bottom-color: rgb(34, 101, 112);
-  border-left-color: rgb(34, 101, 112);
+  color: var(--ink-700);
+  background-color: var(--paper-2);
+  border-color: var(--border);
+`;
+
+/** Bold heading line inside an alert */
+export const AlertTitle = styled.div`
+  font-weight: 600;
+  margin-bottom: 4px;
+`;
+
+/** Bulleted messages inside an alert, in a readable monospace with wrapping */
+export const AlertList = styled.ul`
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  li + li {
+    margin-top: 4px;
+  }
 `;
 
 export default Alert;

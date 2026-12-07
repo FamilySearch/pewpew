@@ -6,6 +6,7 @@ import { PpaasTestId } from "@fs/ppaas-common/dist/src/ppaastestid";
 import React from "react";
 import { TestData } from "../../types/testmanager";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
+import { darkTwin } from "../../.storybook/darkTwin";
 import { latestPewPewVersion } from "../../src/clientutil";
 
 // This interface needs to match the one in index.tsx
@@ -204,6 +205,29 @@ export const Default = () => (
   </React.Fragment>
 );
 
+/** A running test about 40% through its expected run time, with the live progress bar */
+export const RunningWithProgress = {
+  render: () => (
+    <React.Fragment>
+      <GlobalStyle />
+      <TestInfo
+        authPermission={AuthPermission.Admin}
+        testData={{
+          testId: "progressdemo20260101T120000000",
+          s3Folder: "progressdemo/20260101T120000000",
+          status: TestStatus.Running,
+          startTime: Date.now() - 4 * 60 * 1000,
+          endTime: Date.now() + 6 * 60 * 1000,
+          hostname: "agent-01",
+          queueName: "dev",
+          version: latestPewPewVersion
+        }}
+      />
+    </React.Fragment>
+  ),
+  name: "RunningWithProgress"
+};
+
 export const WithEndTime = {
   render: () => (
     <React.Fragment>
@@ -349,3 +373,6 @@ export const WithMultipleChangelogs = {
 
   name: "WithMultipleChangelogs"
 };
+
+/** Dark theme twin of Default, pinned regardless of the toolbar */
+export const DefaultDark = darkTwin(Default);

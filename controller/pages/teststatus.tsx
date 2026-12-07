@@ -9,7 +9,7 @@ import {
   TestDataResponse,
   TestManagerResponse
 } from "../types";
-import { Danger, Warning } from "../components/Alert";
+import { AlertList, AlertTitle, Danger, Warning } from "../components/Alert";
 import {
   GetServerSideProps,
   GetServerSidePropsContext,
@@ -240,23 +240,23 @@ const TestStatusPage = ({
         {(testData.errors || state.pewpewStdErrors) && <TestStatusSection>
           {testData.errors && <Warning>
             <TestStatusSection>
-            Errors during Test
-            <ul>
+            <AlertTitle>Errors during Test</AlertTitle>
+            <AlertList>
               {testData.errors.map((error: string, index: number) => <li key={"error" + index}>{error}</li>)}
-            </ul>
+            </AlertList>
             </TestStatusSection>
           </Warning>}
           {state.pewpewStdErrors && <Warning>
             <TestStatusSection>
-            Pewpew Console Standard Errors
+            <AlertTitle>Pewpew Console Standard Errors</AlertTitle>
             {state.pewpewStdErrorsTruncated && /** If pewpewStdErrors are truncated, link to full results */
               <a href={formatPageHref(API_ERROR_FORMAT(testData.s3Folder)) + (state.pewpewStdErrorsRedirect ? "?redirect" : "")} target="_blank" rel="noopener noreferrer">
                 Errors Truncated - Click for full log
               </a>
             }
-            <ul>
+            <AlertList>
               {state.pewpewStdErrors.map((error: string, index: number) => <li key={"error" + index}>{error}</li>)}
-            </ul>
+            </AlertList>
             </TestStatusSection>
           </Warning>}
         </TestStatusSection>}

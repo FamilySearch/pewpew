@@ -36,7 +36,7 @@ const DropdownMenu = styled.div`
   border-radius: 6px;
   min-width: 200px;
   z-index: 50;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-2);
 `;
 
 const MenuItem = styled.button`

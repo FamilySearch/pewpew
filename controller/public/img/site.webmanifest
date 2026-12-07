@@ -1,6 +1,6 @@
 {
-    "name": "",
-    "short_name": "",
+    "name": "Quala - PewPew Load Testing",
+    "short_name": "Quala",
     "icons": [
         {
             "src": "/img/android-chrome-192x192.png",
@@ -13,7 +13,7 @@
             "type": "image/png"
         }
     ],
-    "theme_color": "#ffffff",
-    "background_color": "#ffffff",
+    "theme_color": "#1C1F22",
+    "background_color": "#FAF7F0",
     "display": "standalone"
 }

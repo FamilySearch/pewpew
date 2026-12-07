@@ -407,6 +407,8 @@ export const EnvironmentSelector = ({ controllers }: { controllers: OtherControl
     };
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("keydown", onKey);
+    // Every way of opening (click, Enter, Space, ArrowDown) lands focus in the menu
+    wrapRef.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
     return () => {
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
@@ -428,7 +430,15 @@ export const EnvironmentSelector = ({ controllers }: { controllers: OtherControl
   };
 
   return (
-    <EnvWrap ref={wrapRef}>
+    <EnvWrap
+      ref={wrapRef}
+      onBlur={(event: React.FocusEvent<HTMLDivElement>) => {
+        // Close when focus leaves the selector (e.g. tabbing past the last option)
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setOpen(false);
+        }
+      }}
+    >
       <EnvButton
         ref={buttonRef}
         type="button"
@@ -440,8 +450,6 @@ export const EnvironmentSelector = ({ controllers }: { controllers: OtherControl
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
             setOpen(true);
-            // Wait for the menu to render, then focus its first option
-            setTimeout(() => wrapRef.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus(), 0);
             event.preventDefault();
           }
         }}

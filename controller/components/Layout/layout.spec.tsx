@@ -1,8 +1,9 @@
 vi.mock("../../src/authclient", () => ({
   logout: vi.fn()
 }));
+const runtimeConfig = vi.hoisted(() => ({ HIDE_ENVIRONMENT: "", OTHER_CONTROLLERS: "" }));
 vi.mock("../../src/runtimeConfig", () => ({
-  useRuntimeConfig: () => ({ HIDE_ENVIRONMENT: "" })
+  useRuntimeConfig: () => runtimeConfig
 }));
 vi.mock("next/head", () => ({ default: ({ children }: any) => <>{children}</> }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a> }));
@@ -156,7 +157,7 @@ describe("Layout Component", () => {
       </Layout>
     );
 
-    it("builds the list from the OTHER_CONTROLLERS setting, dropping bad entries", () => {
+    it("parses the OTHER_CONTROLLERS setting, dropping bad entries", () => {
       const json = JSON.stringify({
         Dev: { url: "https://dev.example.com/", hover: "Dev controller" },
         Bad: { url: "javascript:alert(1)" },
@@ -166,6 +167,17 @@ describe("Layout Component", () => {
       expect(parseOtherControllers("not json")).toEqual({});
       expect(parseOtherControllers("[1,2]")).toEqual({});
       expect(parseOtherControllers(undefined)).toEqual({});
+    });
+
+    it("builds the selector from the runtime OTHER_CONTROLLERS setting when no prop is passed", () => {
+      runtimeConfig.OTHER_CONTROLLERS = JSON.stringify({ Dev: { url: "https://dev.example.com/" } });
+      try {
+        render(<Layout authPermission={AuthPermission.User}><span>content</span></Layout>);
+        fireEvent.click(screen.getByTestId("env-selector"));
+        expect(screen.getByTestId("nav-dev")).toHaveAttribute("href", "https://dev.example.com/");
+      } finally {
+        runtimeConfig.OTHER_CONTROLLERS = "";
+      }
     });
 
     it("renders nothing when there are no other controllers", () => {
@@ -192,6 +204,14 @@ describe("Layout Component", () => {
       expect(option).toHaveAttribute("title", "Beta environment");
       expect(screen.getByText("Beta Controller")).toBeInTheDocument();
       fireEvent.click(option);
+      expect(screen.queryByTestId("env-menu")).not.toBeInTheDocument();
+    });
+
+    it("moves focus to the first option when opened and closes when focus leaves", () => {
+      renderLayout();
+      fireEvent.click(screen.getByTestId("env-selector"));
+      expect(screen.getByTestId("nav-beta")).toHaveFocus();
+      fireEvent.blur(screen.getByTestId("nav-production"), { relatedTarget: document.body });
       expect(screen.queryByTestId("env-menu")).not.toBeInTheDocument();
     });
 

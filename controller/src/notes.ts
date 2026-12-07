@@ -340,10 +340,7 @@ const PEWPEW_MAPPING_TAG = defineMappingTag<MappingCarrier, Record<string, unkno
   identify: () => false
 });
 // js-yaml 5's CORE_SCHEMA leaves out the `<<` merge key that 4.x's DEFAULT_SCHEMA had
-<<<<<<< HEAD
 export const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, PEWPEW_SCALAR_TAG, PEWPEW_SEQUENCE_TAG, PEWPEW_MAPPING_TAG);
-=======
-const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, ...PEWPEW_YAML_TAGS);
 // About 10x the largest realistic config (thousands of endpoints x ~25 shared keys)
 export const MAX_TOTAL_MERGE_KEYS = 1_000_000;
 
@@ -354,7 +351,6 @@ export interface ParsedYamlTestConfig {
   /** First line of the parser's error when the YAML could not be parsed, so callers can say why the summary is empty */
   error?: string;
 }
->>>>>>> origin/master
 
 // Parse YAML test config to extract load test details
 export function parseYamlTestConfig (yamlContent: string): ParsedYamlTestConfig {

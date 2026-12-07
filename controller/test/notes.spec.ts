@@ -39,7 +39,6 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { s3 } from "@fs/ppaas-common";
 import { sdkStreamMixin } from "@smithy/util-stream";
-import { load as yamlLoad } from "js-yaml";
 import { gzip as zlibGzip } from "node:zlib";
 
 const gzip = promisify(zlibGzip);
@@ -347,7 +346,6 @@ load_pattern:
       expect(result.loadPatterns[0].to).to.equal("100%");
     });
 
-<<<<<<< HEAD
     it("should parse scripting configs with provider, logger and body tags", () => {
       const yaml = `
 vars:
@@ -425,7 +423,8 @@ load_pattern:
         base: { linear: { from: 1 } },
         other: { linear: { from: 1 }, to: 2 }
       });
-=======
+    });
+
     it("should parse every endpoint when many endpoints merge a shared anchor past js-yaml's default merge-key cap", () => {
       // Each `<<` merge counts as 1 key plus the 25 it copies: 400 x 26 = 10400, over js-yaml 5's default of 10000
       const anchorKeys = ["  method: POST", "  peak_load: 5hps", ...Array.from({ length: 23 }, (_, i) => `  header${i}: value${i}`)].join("\n");
@@ -459,7 +458,6 @@ load_pattern:
 
     it("should swap a backtick in the text for ' so the span stays single-backtick", () => {
       expect(markdownCodeSpan("a`b`c")).to.equal("`a'b'c`");
->>>>>>> origin/master
     });
   });
 
@@ -573,14 +571,16 @@ endpoints:
       expect(markdown).to.include("- No endpoints extracted");
     });
 
-    it("should put the parse error in a code span so a tag like !<!str> is not read as HTML", () => {
+    it("should put the parse error in a code span so a tag like !<...> is not read as HTML", () => {
+      // !str, !file, etc. are all valid scripting tags here (matched by the "!" prefix), so an
+      // explicit core-schema tag js-yaml itself doesn't know (!!bogus) is what's actually unknown.
       const { markdown, testOverview } = generateNotesMarkdown({
         yamlFile: "test.yaml",
         dateString: "20260101T120000000",
-        yamlContent: "endpoints:\n  - url: https://api.example.com/\n    body: !str \"\"\n"
+        yamlContent: "endpoints:\n  - url: https://api.example.com/\n    body: !!bogus value\n"
       });
-      expect(testOverview.parseErrors![0]).to.match(/^test\.yaml: unknown scalar tag !<!str>/);
-      expect(markdown).to.match(/- `test\.yaml`: `unknown scalar tag !<!str>[^`\n]*`\n/);
+      expect(testOverview.parseErrors![0]).to.match(/^test\.yaml: unknown scalar tag !<tag:yaml\.org,2002:bogus>/);
+      expect(markdown).to.match(/- `test\.yaml`: `unknown scalar tag !<tag:yaml\.org,2002:bogus>[^`\n]*`\n/);
     });
 
     it("should swap a backtick in the parse error for ' so the markdown keeps single-backtick spans", () => {

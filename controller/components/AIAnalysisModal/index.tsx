@@ -59,16 +59,12 @@ const visuallyHidden: React.CSSProperties = {
   border: 0
 };
 
-const actionTheme = (buttonWidth: string) => ({
-  ...defaultButtonTheme,
-  buttonWidth,
-  buttonHeight: "60px",
-  buttonFontSize: "15px"
-});
+// Same standard button size as everywhere else; only the margin comes from the theme
+const actionTheme = () => ({ ...defaultButtonTheme });
 
 // Reports lean on tables and headings, which render unstyled and cramped by default
 const cellStyle: React.CSSProperties = {
-  border: "1px solid rgba(120, 120, 120, 0.5)",
+  border: "1px solid var(--border)",
   padding: "6px 10px",
   textAlign: "left",
   verticalAlign: "top"
@@ -81,14 +77,14 @@ export const markdownComponents: Components = {
     </div>
   ),
   // Column alignment (:---:, ---:) arrives as style.textAlign; merge it, since a plain spread would replace the cell styling
-  th: ({ node: _node, style, ...props }) => <th {...props} style={{ ...cellStyle, background: "rgba(70, 70, 70, 0.8)", ...style }} />,
+  th: ({ node: _node, style, ...props }) => <th {...props} style={{ ...cellStyle, background: "var(--paper-2)", ...style }} />,
   td: ({ node: _node, style, ...props }) => <td {...props} style={{ ...cellStyle, ...style }} />,
   pre: ({ node: _node, ...props }) => (
     <pre style={{
-      background: "rgba(30, 30, 30, 0.8)",
+      background: "var(--mono-bg)",
       padding: "1rem",
       borderRadius: "5px",
-      color: "rgb(200, 200, 200)",
+      color: "var(--ink-800)",
       overflow: "auto",
       marginBottom: "1rem"
     }} {...props} />
@@ -101,12 +97,12 @@ const Markdown: React.FC<{ children: string }> = ({ children }) => (
 
 const ErrorBox: React.FC<{ message: string }> = ({ message }) => (
   <div role="alert" style={{
-    background: "rgba(60, 30, 30, 0.8)",
-    border: "2px solid #f44336",
+    background: "var(--bad-bg)",
+    border: "2px solid var(--bad)",
     borderRadius: "8px",
     padding: "1rem",
     marginBottom: "0.75rem",
-    color: "#ff7777",
+    color: "var(--bad)",
     textAlign: "left"
   }}>
     <strong>❌ Error:</strong> {message}
@@ -120,14 +116,14 @@ const ChatBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
     <div style={{ display: "flex", justifyContent: isUser ? "flex-end" : "flex-start", marginBottom: "0.75rem" }}>
       <div style={{
         maxWidth: "85%",
-        background: isUser ? "rgba(33, 150, 243, 0.15)" : "rgba(51, 51, 51, 0.8)",
-        border: isUser ? "1px solid #2196f3" : "1px solid rgba(100, 100, 100, 0.4)",
+        background: isUser ? "var(--euc-50)" : "var(--paper-2)",
+        border: isUser ? "1px solid var(--euc-600)" : "1px solid var(--border)",
         borderRadius: "8px",
         padding: "0.75rem 1rem",
-        color: "rgb(210, 210, 210)",
+        color: "var(--ink-800)",
         textAlign: "left"
       }}>
-        <div style={{ fontSize: "12px", fontWeight: "bold", color: "rgb(150, 150, 150)", marginBottom: "0.25rem" }}>
+        <div style={{ fontSize: "12px", fontWeight: "bold", color: "var(--ink-500)", marginBottom: "0.25rem" }}>
           {isUser ? "You" : "🤖 AI"}
         </div>
         {isUser
@@ -141,7 +137,7 @@ const ChatBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
 const renderChat = (messages: ChatMessage[], chatError: string | undefined, hasTestData: boolean): React.JSX.Element => {
   if (messages.length === 0 && !chatError) {
     return (
-      <p style={{ color: "rgb(150, 150, 150)" }}>
+      <p style={{ color: "var(--ink-500)" }}>
         {hasTestData ? "Ask a question below to get started." : "Preparing test data..."}
       </p>
     );
@@ -266,7 +262,7 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
         overflowY: "auto",
         padding: "0.5rem",
         marginBottom: "0.75rem",
-        border: "1px solid rgba(100, 100, 100, 0.3)",
+        border: "1px solid var(--border)",
         borderRadius: "6px"
       }}>
         {renderChat(messages, chatError, hasTestData)}
@@ -281,7 +277,7 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
           width: "96%", // slightly less than modal width
           minHeight: "80px",
           padding: "0.75rem",
-          border: "2px solid #ddd",
+          border: "2px solid var(--control-border)",
           borderRadius: "4px",
           fontSize: "14px",
           lineHeight: "1.4",
@@ -294,7 +290,7 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
         <Button
           onClick={onSendMessage}
           disabled={sendDisabled}
-          theme={actionTheme("150px")}
+          theme={actionTheme()}
           style={{ cursor: sendDisabled ? "not-allowed" : "pointer" }}
         >
           {isAnalyzing ? "🔄 Sending..." : "💬 Send"}
@@ -308,9 +304,9 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
     reportBody = (
       <div role="status" style={{
         padding: "2.5rem 1rem",
-        border: "1px dashed rgba(150, 150, 150, 0.6)",
+        border: "1px dashed var(--border-strong)",
         borderRadius: "8px",
-        color: "rgb(150, 150, 150)",
+        color: "var(--ink-500)",
         textAlign: "center"
       }}>
         Generating report... this can take up to a minute.
@@ -321,11 +317,11 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
       <section
         aria-label="Generated report"
         style={{
-          background: "rgba(51, 51, 51, 0.8)",
-          border: "2px solid #4caf50",
+          background: "var(--paper-2)",
+          border: "2px solid var(--euc-600)",
           borderRadius: "8px",
           padding: "1.5rem",
-          color: "rgb(200, 200, 200)",
+          color: "var(--ink-800)",
           textAlign: "left"
         }}
       >
@@ -342,25 +338,25 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
           <Button
             onClick={onGenerateReport}
             disabled={reportDisabled}
-            theme={actionTheme("180px")}
+            theme={actionTheme()}
             style={{ cursor: reportDisabled ? "not-allowed" : "pointer" }}
           >
             {isGeneratingReport ? "🔄 Regenerating..." : "🔄 Regenerate"}
           </Button>
-          <Button onClick={onDownloadReport} theme={actionTheme("180px")} style={{ cursor: "pointer" }}>
+          <Button onClick={onDownloadReport} theme={actionTheme()} style={{ cursor: "pointer" }}>
             💾 Download (.md)
           </Button>
         </div>
       ) : (
         <div style={{ marginBottom: "1rem", textAlign: "left" }}>
-          <p style={{ color: "rgb(150, 150, 150)", marginBottom: "0.75rem" }}>
+          <p style={{ color: "var(--ink-500)", marginBottom: "0.75rem" }}>
             Get a comprehensive breakdown of this test: response times, error rates, bottlenecks, and
             recommendations. It&apos;s separate from the chat, so your conversation isn&apos;t affected.
           </p>
           <Button
             onClick={onGenerateReport}
             disabled={reportDisabled}
-            theme={actionTheme("200px")}
+            theme={actionTheme()}
             style={{ cursor: reportDisabled ? "not-allowed" : "pointer" }}
           >
             {isGeneratingReport ? "🔄 Generating..." : "📄 Generate report"}
@@ -369,12 +365,12 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
       )}
       {reportError && <ErrorBox message={reportError} />}
       {reportContent && isGeneratingReport && (
-        <p role="status" style={{ color: "rgb(150, 150, 150)", fontStyle: "italic", textAlign: "left" }}>
+        <p role="status" style={{ color: "var(--ink-500)", fontStyle: "italic", textAlign: "left" }}>
           Regenerating... the previous report is shown below until the new one arrives.
         </p>
       )}
       {reportContent && reportError && !isGeneratingReport && (
-        <p style={{ color: "rgb(150, 150, 150)", fontStyle: "italic", textAlign: "left" }}>The report below is from the previous run.</p>
+        <p style={{ color: "var(--ink-500)", fontStyle: "italic", textAlign: "left" }}>The report below is from the previous run.</p>
       )}
       {reportBody}
     </div>
@@ -392,12 +388,12 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
       <div>
         {isBusy && (
           <div style={{
-            background: "rgba(255, 193, 7, 0.1)",
-            border: "1px solid #ffc107",
+            background: "var(--warn-bg)",
+            border: "1px solid var(--warn-border)",
             borderRadius: "6px",
             padding: "1rem",
             marginBottom: "1.5rem",
-            color: "#ffc107",
+            color: "var(--warn-fg)",
             textAlign: "center"
           }}>
             <strong>⚠️ {isAnalyzing ? "Analysis" : "Report generation"} in Progress</strong>
@@ -432,21 +428,21 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
                   padding: "0.9rem 1rem",
                   textAlign: "left",
                   borderRadius: "8px",
-                  border: selected ? "2px solid #2196f3" : "2px solid rgba(100, 100, 100, 0.5)",
-                  background: selected ? "rgba(33, 150, 243, 0.15)" : "rgba(51, 51, 51, 0.6)",
-                  color: "rgb(210, 210, 210)",
+                  border: selected ? "2px solid var(--euc-600)" : "2px solid var(--border-strong)",
+                  background: selected ? "var(--euc-50)" : "var(--surface)",
+                  color: "var(--ink-800)",
                   cursor: "pointer",
                   fontFamily: "inherit"
                 }}
               >
                 <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
-                  <span style={{ fontSize: "17px", fontWeight: "bold", color: selected ? "#64b5f6" : "rgb(220, 220, 220)" }}>{title}</span>
+                  <span style={{ fontSize: "17px", fontWeight: "bold", color: selected ? "var(--euc-700)" : "var(--ink-900)" }}>{title}</span>
                   {!inProgress[id] && hasError[id] && !selected && (
                     <span style={{
                       fontSize: "12px",
                       fontWeight: "bold",
-                      color: "#ff7777",
-                      border: "1px solid #f44336",
+                      color: "var(--bad)",
+                      border: "1px solid var(--bad)",
                       borderRadius: "999px",
                       padding: "2px 8px"
                     }}>
@@ -457,8 +453,8 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
                     <span style={{
                       fontSize: "12px",
                       fontWeight: "bold",
-                      color: "#ffc107",
-                      border: "1px solid #ffc107",
+                      color: "var(--warn-fg)",
+                      border: "1px solid var(--warn-border)",
                       borderRadius: "999px",
                       padding: "2px 8px"
                     }}>
@@ -466,7 +462,7 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
                     </span>
                   )}
                 </span>
-                <span style={{ display: "block", marginTop: "0.25rem", fontSize: "14px", color: "rgb(160, 160, 160)" }}>{description}</span>
+                <span style={{ display: "block", marginTop: "0.25rem", fontSize: "14px", color: "var(--ink-500)" }}>{description}</span>
               </button>
             );
           })}
@@ -483,12 +479,12 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
 
         {originalData !== undefined && (
           <details style={{ marginBottom: "1rem" }}>
-            <summary style={{ cursor: "pointer", fontWeight: "bold", color: "rgb(150, 150, 150)", textAlign: "left" }}>
+            <summary style={{ cursor: "pointer", fontWeight: "bold", color: "var(--ink-500)", textAlign: "left" }}>
               View Raw Test Data
             </summary>
             <div style={{ textAlign: "left", width: "100%" }}>
               <pre style={{
-                background: "rgba(51, 51, 51, 0.8)",
+                background: "var(--paper-2)",
                 padding: "1.5rem",
                 borderRadius: "4px",
                 overflow: "auto",
@@ -496,8 +492,8 @@ export const AIAnalysisModal: React.FC<AIAnalysisModalProps> = ({
                 fontSize: "13px",
                 lineHeight: "1.5",
                 marginTop: "0.5rem",
-                color: "rgb(200, 200, 200)",
-                border: "1px solid rgba(100, 100, 100, 0.3)",
+                color: "var(--ink-800)",
+                border: "1px solid var(--border)",
                 width: "100%",
                 whiteSpace: "pre",
                 fontFamily: "Monaco, Consolas, 'Lucida Console', monospace"

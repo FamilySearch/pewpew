@@ -26,7 +26,8 @@ vi.mock("chart.js", () => {
   const chartFn: any = MockChart;
   chartFn.register = vi.fn();
   chartFn.getChart = vi.fn(() => null);
-  chartFn.defaults = { plugins: { legend: {} } };
+  chartFn.defaults = { plugins: { legend: {} }, font: {}, scale: { border: {} }, scales: { time: { grid: {} } } };
+  chartFn.instances = {};
   return {
     Chart: chartFn,
     Filler: {},
@@ -44,7 +45,9 @@ vi.mock("chart.js", () => {
   };
 });
 
-import { RTT, allErrorsChart, error5xxChart, errorColors, externalTooltipHandler, externalTooltipPlugin, isolatedSampleRadius, medianDurationChart, tooltipFooter, tooltipLabelShortener, tooltipRowFilter, tooltipRowSort, totalCalls, worst5PercentChart } from "./charts";
+import { CHART_POINT_EVENT, RTT, allErrorsChart, chartPointDetails, clickDetailsPlugin, crosshairPlugin, error5xxChart, errorColors, externalTooltipHandler, externalTooltipPlugin, isolatedSampleRadius, medianDurationChart, mergeAgentColors, paint, restyleCharts, tooltipFooter, tooltipLabelShortener, tooltipRowFilter, tooltipRowSort, totalCalls, worst5PercentChart } from "./charts";
+import { darkColors, errorPalettes, lightColors, seriesPalettes, setTheme } from "../../src/theme/tokens";
+import { Chart } from "chart.js";
 import { DataPoint } from "./model";
 
 const BASE_DP = {
@@ -68,13 +71,46 @@ describe("charts", () => {
     canvas = document.createElement("canvas");
   });
 
-  describe("errorColors palette", () => {
-    it("is a non-empty array", () => {
-      expect(errorColors.length).toBeGreaterThan(0);
+  describe("Quala palettes", () => {
+    afterEach(() => {
+      document.documentElement.removeAttribute("data-theme");
+      (Chart as any).instances = {};
     });
 
-    it("entries are hex strings", () => {
-      expect(errorColors[0]).toMatch(/^#[0-9a-fA-F]{6}$/);
+    it("paints from the light series palette by default and wraps around", () => {
+      document.documentElement.setAttribute("data-theme", "light");
+      expect(paint(mergeAgentColors, 0, "DD")).toEqual({
+        borderColor: seriesPalettes.light[0],
+        backgroundColor: seriesPalettes.light[0] + "DD",
+        qualaColor: ["series", 0, "DD"]
+      });
+      expect(paint("series", seriesPalettes.light.length, "").borderColor).toBe(seriesPalettes.light[0]);
+    });
+
+    it("paints errors from the dark error palette in dark mode", () => {
+      document.documentElement.setAttribute("data-theme", "dark");
+      expect(paint(errorColors, 1, "80").borderColor).toBe(errorPalettes.dark[1]);
+    });
+
+    it("applies the Quala axis rules to the Chart.js defaults", () => {
+      restyleCharts("light");
+      expect(Chart.defaults.color).toBe(lightColors["ink-500"]);
+      expect(Chart.defaults.borderColor).toBe(lightColors.border);
+      expect((Chart.defaults as any).scale.border.display).toBe(false);
+      expect((Chart.defaults as any).scales.time.grid.display).toBe(false);
+    });
+
+    it("re-colors existing charts when the theme changes", () => {
+      const update = vi.fn();
+      const themed = { ...paint("series", 2, "46", "light"), label: "themed" };
+      const plain = { label: "plain", borderColor: "#123456" };
+      (Chart as any).instances = { 0: { data: { datasets: [themed, plain] }, update } };
+      setTheme("dark");
+      expect(themed.borderColor).toBe(seriesPalettes.dark[2]);
+      expect(themed.backgroundColor).toBe(seriesPalettes.dark[2] + "46");
+      expect(plain.borderColor).toBe("#123456");
+      expect(Chart.defaults.color).toBe(darkColors["ink-500"]);
+      expect(update).toHaveBeenCalledWith("none");
     });
   });
 
@@ -455,5 +491,69 @@ describe("isolatedSampleRadius", () => {
   it("draws nothing for an empty bucket", () => {
     expect(isolatedSampleRadius(context([point(NaN)], 0))).toBe(0);
     expect(isolatedSampleRadius(context([null, point(1)], 0))).toBe(0);
+  });
+});
+
+describe("crosshair and click details", () => {
+  const makeChart = (active: unknown[]) => {
+    const ctx = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), setLineDash: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), lineWidth: 0, strokeStyle: "" };
+    return {
+      ctx,
+      chartArea: { left: 10, right: 200, top: 5, bottom: 100 },
+      options: { color: "#000" },
+      tooltip: { getActiveElements: () => active }
+    } as any;
+  };
+
+  it("draws a dashed vertical line at the hovered x", () => {
+    const chart = makeChart([{ element: { x: 50 } }]);
+    crosshairPlugin.afterDatasetsDraw(chart);
+    expect(chart.ctx.setLineDash).toHaveBeenCalledWith([4, 4]);
+    expect(chart.ctx.moveTo).toHaveBeenCalledWith(50, 5);
+    expect(chart.ctx.lineTo).toHaveBeenCalledWith(50, 100);
+  });
+
+  it("draws nothing without a hovered point or outside the plot", () => {
+    const none = makeChart([]);
+    crosshairPlugin.afterDatasetsDraw(none);
+    expect(none.ctx.stroke).not.toHaveBeenCalled();
+    const outside = makeChart([{ element: { x: 500 } }]);
+    crosshairPlugin.afterDatasetsDraw(outside);
+    expect(outside.ctx.stroke).not.toHaveBeenCalled();
+  });
+
+  const detailChart = () => ({
+    getElementsAtEventForMode: () => [{ datasetIndex: 0, index: 1 }, { datasetIndex: 1, index: 1 }, { datasetIndex: 2, index: 1 }],
+    isDatasetVisible: (i: number) => i !== 2,
+    data: {
+      datasets: [
+        { label: "GET /a", borderColor: "#111", data: [{ x: 1000, y: 1 }, { x: 2000, y: 5 }] },
+        { label: "GET /b", borderColor: "#222", data: [{ x: 1000, y: 1 }, { x: 2000, y: 9 }] },
+        { label: "hidden", borderColor: "#333", data: [{ x: 1000, y: 1 }, { x: 2000, y: 99 }] }
+      ]
+    },
+    options: {
+      plugins: { tooltip: { callbacks: { label: (c: any) => `${c.dataset.label}: ${c.parsed.y}ms` } } },
+      scales: { y: { title: { text: "RTT" } } }
+    }
+  }) as any;
+
+  it("lists visible series at the clicked time, largest first, in tooltip units", () => {
+    const details = chartPointDetails(detailChart(), new Event("click"));
+    expect(details?.yLabel).toBe("RTT");
+    expect(details?.rows).toEqual([
+      { label: "GET /b", value: "9ms", color: "#222" },
+      { label: "GET /a", value: "5ms", color: "#111" }
+    ]);
+  });
+
+  it("tells the page about a click inside the plot", () => {
+    const listener = vi.fn();
+    window.addEventListener(CHART_POINT_EVENT, listener);
+    clickDetailsPlugin.afterEvent(detailChart(), { event: { type: "click", native: new Event("click") } as any, inChartArea: true });
+    clickDetailsPlugin.afterEvent(detailChart(), { event: { type: "mousemove", native: new Event("mousemove") } as any, inChartArea: true });
+    clickDetailsPlugin.afterEvent(detailChart(), { event: { type: "click", native: new Event("click") } as any, inChartArea: false });
+    window.removeEventListener(CHART_POINT_EVENT, listener);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

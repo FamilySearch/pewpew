@@ -18,6 +18,7 @@ import {
   isTestManagerError,
   latestPewPewVersion
 } from "../src/clientutil";
+import { ActionButton } from "../components/LinkButton";
 import { CheckboxButton } from "../components/CheckboxButton";
 import DropFile from "../components/DropFile";
 import FilesList from "../components/FilesList";
@@ -27,6 +28,8 @@ import { PEWPEW_BINARY_EXECUTABLE_NAMES } from "@fs/ppaas-common/dist/src/util/u
 import { authPage } from "../src/authserver";
 import { getServerSideProps as getPropsPewPewVersions } from "../components/PewPewVersions/initialProps";
 import styled from "styled-components";
+import { themeColors } from "../src/theme/tokens";
+import { useThemeName } from "../src/theme/useThemeName";
 
 const AdminRow = styled(Div)`
   flex-flow: row wrap;
@@ -47,11 +50,7 @@ const ButtonDiv = styled(Div)`
   align-items: center;
   justify-content: center;
 `;
-const UploadPewpewButton = styled.button`
-  width: 250px;
-  height: 50px;
-  text-align: center;
-`;
+const UploadPewpewButton = ActionButton;
 
 // What this returns or calls from the parents
 export interface AdminProps {
@@ -73,6 +72,7 @@ export interface AdminState {
 }
 
 const Admin = ({ authPermission, versionInitalProps, error: propsError }: AdminProps) => {
+  const theme = useThemeName();
   let doubleClickCheck: boolean = false;
   const defaultState: AdminState = {
     additionalFiles: [],
@@ -122,7 +122,7 @@ const Admin = ({ authPermission, versionInitalProps, error: propsError }: AdminP
       success: undefined,
       error: undefined
     });
-    const button: HTMLButtonElement = event.target as HTMLButtonElement;
+    const button: HTMLButtonElement = event.currentTarget;
     const filename: string | undefined = button.name;
     if (!filename) { return; }
     // additional file
@@ -299,13 +299,13 @@ const Admin = ({ authPermission, versionInitalProps, error: propsError }: AdminP
                     <Line
                       percent={state.uploadProgress}
                       strokeWidth={10} // left side (finished) of the line. "percent"
-                      strokeColor={"#5cf52d"}
+                      strokeColor={themeColors[theme]["euc-500"]}
                       trailWidth={6} // Right side (unfinished) of the line
                       strokeLinecap={"round"}
                     />
                     <Info>Files Changing: {state.uploadProgress}%</Info>
                   </Column>
-                : <UploadPewpewButton className="upload-pewpew-button" data-testid="upload-pewpew-button" type="submit">Upload PewPew</UploadPewpewButton>
+                : <UploadPewpewButton data-emphasis="high" className="upload-pewpew-button" data-testid="upload-pewpew-button" type="submit">Upload PewPew</UploadPewpewButton>
               }
             </ButtonDiv>
           </AdminColumn>
@@ -318,7 +318,7 @@ const Admin = ({ authPermission, versionInitalProps, error: propsError }: AdminP
         <ButtonDiv>
           {state.uploading
             ? <Info>Files Changing</Info>
-            : <UploadPewpewButton name="delete" data-testid="remove-pewpew-button" onClick={onClickHandlerDelete}>Remove PewPew Version</UploadPewpewButton>
+            : <UploadPewpewButton data-emphasis="danger" name="delete" data-testid="remove-pewpew-button" onClick={onClickHandlerDelete}>Remove PewPew Version</UploadPewpewButton>
           }
         </ButtonDiv>
         </AdminColumn>

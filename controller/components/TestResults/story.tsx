@@ -4,6 +4,7 @@ import { PpaasTestId } from "@fs/ppaas-common/dist/src/ppaastestid";
 import React from "react";
 import { TestData } from "../../types/testmanager";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
+import { darkTwin } from "../../.storybook/darkTwin";
 
 configureURL.baseS3Url = "/";
 
@@ -189,3 +190,6 @@ export const LargeResult = () => (
     <TestResults testData={largeResult} />
   </React.Fragment>
 );
+
+/** Dark theme twin of MultipleResults, pinned regardless of the toolbar */
+export const MultipleResultsDark = darkTwin(MultipleResults);

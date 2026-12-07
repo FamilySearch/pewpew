@@ -4,21 +4,28 @@ import { Danger } from "../Alert";
 import Div from "../Div";
 import styled from "styled-components";
 
+/* Every option row in the start-test form shares this shape: a 12em label column, then the control at the same left edge, centred vertically */
 const QueueDiv = styled(Div)`
   flex-flow: row wrap;
-  border: 1;
+  justify-content: flex-start;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem 1rem;
+  text-align: left;
 `;
 const QueueDivLabel = styled(Div)`
-  flex: 1;
-  justify-content: flex-end;
-  padding: 1rem;
-  border: 1;
+  flex: 0 0 12em;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: left;
+  padding: 0;
 `;
 const QueueDivSelect = styled(Div)`
   flex: 1;
   justify-content: flex-start;
-  padding: 1rem;
-  border: 1;
+  align-items: center;
+  text-align: left;
+  padding: 0;
 `;
 
 /** Props returned by getServerSideProps */

@@ -10,6 +10,7 @@ import {
   PreviousTestData,
   TestData
 } from "../../types";
+import { ActionButton, LinkButton } from "../LinkButton";
 import { Column, Div, DivLeft, DivRight, Row } from "../Div";
 import { Danger, Info, Warning } from "../Alert";
 import {
@@ -36,27 +37,50 @@ import DatePicker from "react-datepicker";
 import { DropFile } from "../DropFile";
 import { FilesList } from "../FilesList";
 import { Line } from "rc-progress";
-import { LinkButton } from "../LinkButton";
 import { TestInfo } from "../TestInfo";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 import { YamlViewer } from "../YamlViewer";
 import styled from "styled-components";
+import { themeColors } from "../../src/theme/tokens";
 import { useRouter } from "next/router";
+import { useThemeName } from "../../src/theme/useThemeName";
 const CommonDiv = styled(Div)`
   flex: initial;
+  justify-content: flex-start;
+  align-items: center;
+  min-height: 44px;
+  text-align: left;
+  padding: 0.35rem 1rem;
 `;
-const LabelDiv = DivLeft;
-const ContentDiv = DivRight;
+// Labels sit at the left edge in a fixed-width column so the controls line up under each other
+const LabelDiv = styled(DivLeft)`
+  flex: 0 0 12em;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: left;
+  padding: 0;
+`;
+const ContentDiv = styled(DivRight)`
+  flex: 1;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0;
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+`;
 const ButtonDiv = styled(Div)`
   flex: initial;
   vertical-align: middle;
   align-items: center;
   justify-content: center;
 `;
-const UploadTestButton = styled.button`
-  width: 250px;
-  height: 50px;
-  text-align: center;
+const UploadTestButton = styled(ActionButton)`
+  min-width: 250px;
+  min-height: 40px;
+  font-size: 14px;
 `;
 
 const notAuthorizedMessageOpenId = (username?: string | null): JSX.Element => <Info data-testid="not-authorized-message">
@@ -202,6 +226,7 @@ export const StartTestForm = ({
     error: propsError,
     yamlFileExpand: false
   };
+  const theme = useThemeName();
   const [state, setFormData] = useState(defaultState);
   const setState = (newState: Partial<StartTestState>) =>
     setFormData((oldState: StartTestState) => ({ ...oldState, ...newState}));
@@ -285,7 +310,7 @@ export const StartTestForm = ({
   };
 
   const onRemoveFile = (event: React.MouseEvent<HTMLButtonElement>) => {
-    const button: HTMLButtonElement = event.target as HTMLButtonElement;
+    const button: HTMLButtonElement = event.currentTarget;
     const filename: string | undefined = button.name;
     if (!filename) { return; }
     if (isYamlFile(filename)) {
@@ -535,7 +560,7 @@ export const StartTestForm = ({
   };
 
   const onYamlExpand = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    // const button: HTMLButtonElement = event.target as HTMLButtonElement;
+    // const button: HTMLButtonElement = event.currentTarget;
     // Prevent us from clicking the load twice
     if (doubleClickCheck || previousTestData === undefined) {
       return;
@@ -606,12 +631,17 @@ export const StartTestForm = ({
           </CommonDiv> : undefined }
           <PewPewVersions name="pewpewVersion" {...versionInitalProps} pewpewVersion={state.pewpewVersion} onChange={onChangeHandlerSelect} />
           <CommonDiv>
-            <label> Run Test
-              <input data-testid="schedule-now-radio" type="radio" checked={!state.scheduleTest} onChange={() => setState({ scheduleTest: false })} />
-              Now
-              <input data-testid="schedule-future-radio" type="radio" checked={state.scheduleTest} onChange={() => setState({ scheduleTest: true })} />
-              In the future
-            </label>
+            <LabelDiv><label> Run Test </label></LabelDiv>
+            <ContentDiv>
+              <label>
+                <input data-testid="schedule-now-radio" type="radio" checked={!state.scheduleTest} onChange={() => setState({ scheduleTest: false })} />
+                Now
+              </label>
+              <label>
+                <input data-testid="schedule-future-radio" type="radio" checked={state.scheduleTest} onChange={() => setState({ scheduleTest: true })} />
+                In the future
+              </label>
+            </ContentDiv>
           </CommonDiv>
           {state.scheduleTest && <>
             <CommonDiv>
@@ -632,12 +662,17 @@ export const StartTestForm = ({
               /></ContentDiv>
             </CommonDiv>
             <CommonDiv>
-              <label> Recurring
-                <input data-testid="recurring-yes-radio" type="radio" checked={state.recurringTest} onChange={() => setRecurring()} />
-                Yes
-                <input data-testid="recurring-no-radio" type="radio" checked={!state.recurringTest} onChange={() => setState({ recurringTest: false })} />
-                No
-              </label>
+              <LabelDiv><label> Recurring </label></LabelDiv>
+              <ContentDiv>
+                <label>
+                  <input data-testid="recurring-yes-radio" type="radio" checked={state.recurringTest} onChange={() => setRecurring()} />
+                  Yes
+                </label>
+                <label>
+                  <input data-testid="recurring-no-radio" type="radio" checked={!state.recurringTest} onChange={() => setState({ recurringTest: false })} />
+                  No
+                </label>
+              </ContentDiv>
             </CommonDiv>
             {state.recurringTest && <>
               <CommonDiv>
@@ -670,13 +705,13 @@ export const StartTestForm = ({
                   <Line
                     percent={(storybookProps as StartTestPropsStorybook).uploadProgress || state.uploadProgress}
                     strokeWidth={10} // left side (finished) of the line. "percent"
-                    strokeColor={"#5cf52d"}
+                    strokeColor={themeColors[theme]["euc-500"]}
                     trailWidth={6} // Right side (unfinished) of the line
                     strokeLinecap={"round"}
                   />
                   <Info>Files Uploading: {(storybookProps as StartTestPropsStorybook).uploadProgress || state.uploadProgress}%</Info>
                 </Column>
-              : <UploadTestButton data-testid="submit-test-button" type="submit" onClick={onClickHandlerSubmit} disabled={readOnly} >
+              : <UploadTestButton data-emphasis="high" data-testid="submit-test-button" type="submit" onClick={onClickHandlerSubmit} disabled={readOnly} >
                   Upload Files and {state.scheduleTest ? (editSchedule ? "Update Scheduled" : "Schedule") : "Run"} Test
                 </UploadTestButton>
             }
@@ -701,7 +736,7 @@ export const StartTestForm = ({
             lastUpdated: previousTestData?.lastUpdated,
             userId: previousTestData?.userId
           } } authPermission={authPermission} userId={authPermissions?.userId} />
-          <LinkButton theme={{ buttonFontSize: "1.25rem", buttonWidth: "200px", buttonHeight: "50px" , buttonMargin: "10px"}}
+          <LinkButton theme={{ buttonMargin: "10px" }}
                       href={PAGE_TEST_STATUS_FORMAT(state.testId)}>Test Status</LinkButton>
         </Column>}
       </Row>

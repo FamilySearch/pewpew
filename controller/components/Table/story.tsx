@@ -1,6 +1,7 @@
 import { Cell, FlexTable, HtmlTable, HtmlTd, HtmlTh, HtmlTr, Row, SmallCell } from ".";
 import { GlobalStyle } from "../Layout";
 import React from "react";
+import { darkTwin } from "../../.storybook/darkTwin";
 
 export default {
   title: "Table"
@@ -98,3 +99,6 @@ export const Full = () => (
     </HtmlTable>
   </React.Fragment>
 );
+
+/** Dark theme twin of Full, pinned regardless of the toolbar */
+export const FullDark = darkTwin(Full);

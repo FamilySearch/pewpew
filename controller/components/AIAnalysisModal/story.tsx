@@ -7,6 +7,7 @@ import { Button } from "../LinkButton";
 import type { ChatMessage } from ".";
 import { Div } from "../Div";
 import { GlobalStyle } from "../Layout";
+import { darkTwin } from "../../.storybook/darkTwin";
 
 /**
  * Developing and visually testing components in isolation before composing them in your app is useful.
@@ -249,3 +250,6 @@ export const WithConversation: StoryFn = () => (
 export const WithError: StoryFn = () => (
   <AIAnalysisModalErrorDemo/>
 );
+
+/** Dark theme twin of WithConversation, pinned regardless of the toolbar */
+export const WithConversationDark = darkTwin(WithConversation);

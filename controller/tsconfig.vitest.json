@@ -17,6 +17,7 @@
     "components/**/*.spec.ts",
     "components/**/*.spec.tsx",
     "components/**/*.tsx",
-    "components/**/*.ts"
+    "components/**/*.ts",
+    "src/theme/**/*.ts"
   ]
 }

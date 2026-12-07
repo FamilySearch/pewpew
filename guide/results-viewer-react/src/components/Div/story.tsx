@@ -94,6 +94,4 @@ export const DivLeftRight: StoryFn = () => (
   </React.Fragment>
 );
 
-DivLeftRight.story = {
-  name: "DivLeftRight"
-};
+DivLeftRight.storyName = "DivLeftRight";

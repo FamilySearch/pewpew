@@ -148,9 +148,7 @@ export const ContentsLarge: StoryFn = () => (
   </React.Fragment>
   );
 
-ContentsLarge.story = {
-  name: "ContentsLarge"
-};
+ContentsLarge.storyName = "ContentsLarge";
 
 export const Loading: StoryFn = () => (
   <React.Fragment>

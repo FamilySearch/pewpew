@@ -1,5 +1,5 @@
 import { CHART_POINT_EVENT, ChartPointDetails } from "./charts";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 
 const Backdrop = styled.div`
@@ -112,12 +112,25 @@ const Value = styled.span`
  */
 export const ChartPointOverlay = (): React.JSX.Element | null => {
   const [details, setDetails] = useState<ChartPointDetails | undefined>(undefined);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const isOpen = details !== undefined;
 
   useEffect(() => {
     const onPoint = (event: Event) => setDetails((event as CustomEvent<ChartPointDetails>).detail);
     window.addEventListener(CHART_POINT_EVENT, onPoint);
     return () => window.removeEventListener(CHART_POINT_EVENT, onPoint);
   }, []);
+
+  // aria-modal: move focus into the dialog, and give it back to what had it when the dialog closes.
+  // Keyed on open/closed, not on details, so a second click doesn't overwrite the saved element.
+  useEffect(() => {
+    if (!isOpen) {
+      return undefined;
+    }
+    const previous = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    return () => previous?.focus?.();
+  }, [isOpen]);
 
   useEffect(() => {
     if (!details) {
@@ -145,7 +158,7 @@ export const ChartPointOverlay = (): React.JSX.Element | null => {
             <Title>{details.title || "Point Details"}</Title>
             {details.yLabel && <Subtitle>{details.yLabel} by series · {details.rows.length}</Subtitle>}
           </div>
-          <Close type="button" onClick={close} aria-label="Close" title="Close">×</Close>
+          <Close ref={closeRef} type="button" onClick={close} aria-label="Close" title="Close">×</Close>
         </Header>
         <List>
           {details.rows.map((row, i) => (

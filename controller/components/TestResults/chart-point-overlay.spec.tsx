@@ -1,6 +1,7 @@
 import { CHART_POINT_EVENT, ChartPointDetails } from "./charts";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ChartPointOverlay } from "./ChartPointOverlay";
+import React from "react";
 
 const details: ChartPointDetails = {
   title: "1/15/2024, 12:00:00 PM",
@@ -39,5 +40,15 @@ describe("ChartPointOverlay", () => {
     open();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("chart-point-overlay")).not.toBeInTheDocument();
+  });
+
+  it("focuses Close on open and returns focus to the trigger on close", () => {
+    render(<React.Fragment><button>trigger</button><ChartPointOverlay /></React.Fragment>);
+    const trigger = screen.getByText("trigger");
+    trigger.focus();
+    open();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(trigger).toHaveFocus();
   });
 });

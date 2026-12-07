@@ -71,7 +71,7 @@ const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element =>
         <div>{errorLoading}</div>
         {extraErrorMessage && <><div>&nbsp;</div><div>{extraErrorMessage}</div></>}
       </LoginColumn></Danger>}
-      {!token && redirectUrl && <a href={redirectUrl}><LoginButton data-emphasis="high">Login to run performance tests</LoginButton></a>}
+      {!token && redirectUrl && isSafeHref(redirectUrl) && <a href={redirectUrl}><LoginButton data-emphasis="high">Login to run performance tests</LoginButton></a>}
       <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
       <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
       {!token && <Alert>If you encounter extended issues, try&nbsp;<ActionButton onClick={clearCookies}>Clearing your Cookies</ActionButton></Alert>}
@@ -79,11 +79,27 @@ const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element =>
   );
 };
 
+/** A path on this site ("/x", not "//host" or "/\\host", which browsers read as another host), or an http(s) URL */
+const isRelativePath = (url: string): boolean => url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\");
+
+/** Only render a link for a relative path or an http(s) URL: never javascript: or data: */
+const isSafeHref = (url: string): boolean => {
+  if (isRelativePath(url)) {
+    return true;
+  }
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "https:" || protocol === "http:";
+  } catch {
+    return false;
+  }
+};
+
 const getAndValidateUrlFromState = (state: string | string[] | undefined, hostUrl: string): string => {
   const redirectUrl: string = state && !Array.isArray(state) ? decodeURIComponent(state) : "";
   log("redirectUrl: " + redirectUrl, LogLevel.DEBUG, { redirectUrl, state });
 
-  if (redirectUrl === "" || redirectUrl.startsWith("/")) {
+  if (redirectUrl === "" || isRelativePath(redirectUrl)) {
     return redirectUrl;
   }
   try {

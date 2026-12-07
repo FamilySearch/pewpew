@@ -21,7 +21,7 @@ import {
   TooltipPositionerFunction
 } from "chart.js";
 import { LogLevel, log } from "../../src/log";
-import { ThemeName, chartTheme, getActiveTheme, onThemeChange, typeScale } from "../../src/theme/tokens";
+import { ThemeName, chartTheme, getActiveTheme, onThemeChange, themeColors, typeScale } from "../../src/theme/tokens";
 import { DataPoint } from "./model";
 
 const TOOLTIP_ID = "pewpew-chart-tooltip";
@@ -59,7 +59,7 @@ export const crosshairPlugin = {
     if (x < chartArea.left || x > chartArea.right) {
       return;
     }
-    const color = getComputedStyle(document.documentElement).getPropertyValue("--ink-300").trim() || chart.options.color as string;
+    const color = themeColors[getActiveTheme()]["ink-300"];
     ctx.save();
     ctx.beginPath();
     ctx.setLineDash([4, 4]);

@@ -46,6 +46,11 @@ export const GlobalStyle = createGlobalStyle`
     -webkit-font-smoothing: antialiased;
     transition: background-color .2s, color .2s;
   }
+  @media (min-width: 640px) {
+    body {
+      font-size: 16px;
+    }
+  }
   h1, h2, h3 {
     color: var(--ink-900);
     letter-spacing: -0.01em;

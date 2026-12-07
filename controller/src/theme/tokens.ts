@@ -236,14 +236,25 @@ export function setTheme (theme: ThemeName): void {
   window.dispatchEvent(new CustomEvent<ThemeName>(THEME_CHANGE_EVENT, { detail: theme }));
 }
 
-/** Subscribes to theme changes made with setTheme. Returns the unsubscribe function. */
+/** Subscribes to theme changes made with setTheme, here or in another tab. Returns the unsubscribe function. */
 export function onThemeChange (listener: (theme: ThemeName) => void): () => void {
   if (typeof window === "undefined") {
     return () => undefined;
   }
   const handler = (event: Event) => listener((event as CustomEvent<ThemeName>).detail);
+  // A toggle in another tab only writes localStorage, so follow it here too.
+  const storageHandler = (event: StorageEvent) => {
+    if (event.key === THEME_STORAGE_KEY && isThemeName(event.newValue)) {
+      document.documentElement.setAttribute("data-theme", event.newValue);
+      listener(event.newValue);
+    }
+  };
   window.addEventListener(THEME_CHANGE_EVENT, handler);
-  return () => window.removeEventListener(THEME_CHANGE_EVENT, handler);
+  window.addEventListener("storage", storageHandler);
+  return () => {
+    window.removeEventListener(THEME_CHANGE_EVENT, handler);
+    window.removeEventListener("storage", storageHandler);
+  };
 }
 
 export interface ChartTheme {

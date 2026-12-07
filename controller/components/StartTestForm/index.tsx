@@ -40,9 +40,10 @@ import { LinkButton } from "../LinkButton";
 import { TestInfo } from "../TestInfo";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 import { YamlViewer } from "../YamlViewer";
-import { lightColors } from "../../src/theme/tokens";
 import styled from "styled-components";
+import { themeColors } from "../../src/theme/tokens";
 import { useRouter } from "next/router";
+import { useThemeName } from "../../src/theme/useThemeName";
 const CommonDiv = styled(Div)`
   flex: initial;
 `;
@@ -203,6 +204,7 @@ export const StartTestForm = ({
     error: propsError,
     yamlFileExpand: false
   };
+  const theme = useThemeName();
   const [state, setFormData] = useState(defaultState);
   const setState = (newState: Partial<StartTestState>) =>
     setFormData((oldState: StartTestState) => ({ ...oldState, ...newState}));
@@ -671,7 +673,7 @@ export const StartTestForm = ({
                   <Line
                     percent={(storybookProps as StartTestPropsStorybook).uploadProgress || state.uploadProgress}
                     strokeWidth={10} // left side (finished) of the line. "percent"
-                    strokeColor={lightColors["euc-500"]}
+                    strokeColor={themeColors[theme]["euc-500"]}
                     trailWidth={6} // Right side (unfinished) of the line
                     strokeLinecap={"round"}
                   />

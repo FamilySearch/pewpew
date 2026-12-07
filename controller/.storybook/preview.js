@@ -1,8 +1,8 @@
+/* global document, window, CustomEvent */
 // https://www.npmjs.com/package/storybook-addon-next-router
 import { GlobalStyle } from "../components/Layout";
 import React from "react";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime"; // next 13.5
-import { setTheme } from "../src/theme/tokens";
 
 /**
  * Quala light/dark switch for every story. The decorator mounts GlobalStyle (which carries the theme's
@@ -10,9 +10,19 @@ import { setTheme } from "../src/theme/tokens";
  * the tokens. A story that also renders GlobalStyle is unaffected. A story can pin a theme with
  * `globals: { theme: "dark" }`.
  */
+const ThemeSync = ({ theme, children }) => {
+  // After commit, not during render: the change event setStates in mounted theme consumers (Layout
+  // toggle, chart legends). Sets the attribute directly so the toolbar choice isn't saved to localStorage.
+  React.useLayoutEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    window.dispatchEvent(new CustomEvent("quala-theme-change", { detail: theme }));
+  }, [theme]);
+  return React.createElement(React.Fragment, null, children);
+};
+
 const withQualaTheme = (Story, context) => {
-  setTheme(context.globals.theme === "dark" ? "dark" : "light");
-  return React.createElement(React.Fragment, null, React.createElement(GlobalStyle), Story());
+  const theme = context.globals.theme === "dark" ? "dark" : "light";
+  return React.createElement(ThemeSync, { theme }, React.createElement(GlobalStyle), Story());
 };
 
 // https://github.com/storybookjs/storybook/blob/next/MIGRATION.md#default-export-in-previewjs

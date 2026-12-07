@@ -97,6 +97,18 @@ describe("Quala tokens", () => {
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
+    it("follows a theme change made in another tab", () => {
+      const listener = vi.fn();
+      const unsubscribe = onThemeChange(listener);
+      window.dispatchEvent(new StorageEvent("storage", { key: THEME_STORAGE_KEY, newValue: "dark" }));
+      expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+      expect(listener).toHaveBeenCalledWith("dark");
+      window.dispatchEvent(new StorageEvent("storage", { key: THEME_STORAGE_KEY, newValue: "bogus" }));
+      window.dispatchEvent(new StorageEvent("storage", { key: "other", newValue: "light" }));
+      expect(listener).toHaveBeenCalledTimes(1);
+      unsubscribe();
+    });
+
     it("still applies the theme when storage throws", () => {
       vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
       const listener = vi.fn();

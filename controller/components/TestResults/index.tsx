@@ -1730,6 +1730,8 @@ export const TestResults = React.memo(({ testData, initialResultsIndex, onResult
       {testData &&
         testData.resultsFileLocation &&
         testData.resultsFileLocation.length > 0 && (
+          // data-needs-choice is read by the unit test: jsdom drops var() from computed styles, so the
+          // styled $needsChoice color can't be asserted.
           <ResultsFileDropdown
             data-testid="results-file-dropdown"
             data-needs-choice={!state.resultsPath && testData.resultsFileLocation.length > 1}

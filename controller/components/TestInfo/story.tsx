@@ -6,6 +6,7 @@ import { PpaasTestId } from "@fs/ppaas-common/dist/src/ppaastestid";
 import React from "react";
 import { TestData } from "../../types/testmanager";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
+import { darkTwin } from "../../.storybook/darkTwin";
 import { latestPewPewVersion } from "../../src/clientutil";
 
 // This interface needs to match the one in index.tsx
@@ -349,3 +350,6 @@ export const WithMultipleChangelogs = {
 
   name: "WithMultipleChangelogs"
 };
+
+/** Dark theme twin of Default, pinned regardless of the toolbar */
+export const DefaultDark = darkTwin(Default);

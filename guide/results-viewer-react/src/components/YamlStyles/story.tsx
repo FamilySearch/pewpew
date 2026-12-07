@@ -74,6 +74,4 @@ export const FilledAndChecked: StoryFn = () => (
 </React.Fragment>
 );
 
-FilledAndChecked.story = {
-  name: "Filled and Checked"
-};
+FilledAndChecked.storyName = "Filled and Checked";

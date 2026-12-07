@@ -10,6 +10,7 @@ import { GlobalStyle } from "../Layout";
 import { PpaasTestId } from "@fs/ppaas-common/dist/src/ppaastestid";
 import { TestData } from "../../types/testmanager";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
+import { darkTwin } from "../../.storybook/darkTwin";
 
 /**
  * Developing and visually testing components in isolation before composing them in your app is useful.
@@ -309,3 +310,6 @@ export const TestsListModalLoaded: StoryFn = () => (
 export const TestsListModalLoadedLarge: StoryFn = () => (
   <TestsListModalLoadedLargeDemo/>
 );
+
+/** Dark theme twin of FileList, pinned regardless of the toolbar */
+export const FileListDark = darkTwin(FileList);

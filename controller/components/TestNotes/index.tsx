@@ -81,8 +81,9 @@ const MessageBar = styled.div<{ $type: "success" | "error" }>`
   border-radius: 4px;
   margin-bottom: 12px;
   font-size: 13px;
-  background: ${({ $type }) => $type === "success" ? "rgb(23, 54, 30)" : "rgb(64, 11, 16)"};
-  color: ${({ $type }) => $type === "success" ? "rgb(168, 234, 183)" : "rgb(230, 155, 162)"};
+  background: ${({ $type }) => $type === "success" ? "var(--euc-50)" : "var(--bad-bg)"};
+  color: ${({ $type }) => $type === "success" ? "var(--euc-700)" : "var(--bad)"};
+  border: 1px solid ${({ $type }) => $type === "success" ? "var(--euc-300)" : "var(--bad)"};
 `;
 
 const DirtyIndicator = styled.span`

@@ -22,8 +22,8 @@ import {
   util
 } from "@fs/ppaas-common";
 import { WriteStream, createWriteStream } from "fs";
+import { getHostname, pipeChildOutput, waitForStreamsClosed } from "./util/util.js";
 import fs from "fs/promises";
-import { getHostname } from "./util/util.js";
 import { join as pathJoin } from "path";
 import { platform } from "os";
 import { rimraf } from "rimraf";
@@ -45,6 +45,8 @@ const DOWNLOAD_PEWPEW: boolean = process.env.DOWNLOAD_PEWPEW?.toLowerCase() === 
 const LOCAL_FILE_LOCATION: string = process.env.LOCAL_FILE_LOCATION || process.env.TEMP || "/tmp";
 const RESULTS_FILE_MAX_WAIT: number = parseInt(process.env.RESULTS_FILE_MAX_WAIT || "0", 10) || 5000; // S3_UPLOAD_INTERVAL + this Could take up to a minute
 const KILL_MAX_WAIT: number = parseInt(process.env.KILL_MAX_WAIT || "0", 10) || 180000; // How long to wait between SIGINT (Ctrl-C) and SIGKILL
+// How long a restart waits for the previous run's stdout/stderr files to finish writing before appending to them
+const PREVIOUS_OUTPUT_CLOSE_TIMEOUT_MS: number = 5000;
 const ALLOW_TEST_OVERAGE: number = parseInt(process.env.ALLOW_TEST_OVERAGE || "0", 10) || 300000;
 export const SPLUNK_FORWARDER_EXTRA_TIME: number = parseInt(process.env.SPLUNK_FORWARDER_EXTRA_TIME || "0", 10) || 10000;
 export const SPLUNK_LOGS_CLEANUP: boolean = process.env.SPLUNK_LOGS_CLEANUP?.toLowerCase() === "true";
@@ -466,9 +468,22 @@ export class PewPewTest {
       const minTimeForRetry = this.startTime.getTime() + MIN_RUNTIME_FOR_RETRY;
       this.started = true;
       let pewpewRestart;
+      // The previous run's output files, which pipe() may still be flushing after pewpew exits
+      let previousOutputStreams: WriteStream[] = [];
       do {
+        // Finish the previous run's output before appending this run's, so the files stay in order
+        if (previousOutputStreams.length > 0 && !await waitForStreamsClosed(previousOutputStreams, PREVIOUS_OUTPUT_CLOSE_TIMEOUT_MS)) {
+          this.log(`Previous pewpew output files did not close within ${PREVIOUS_OUTPUT_CLOSE_TIMEOUT_MS}ms, restarting anyway`, LogLevel.WARN);
+        }
+        if (this.stopCalled) {
+          break;
+        }
         this.pewpewRunning = true;
         pewpewRestart = false;
+        // Append mode, so a restart adds to the same files
+        const pewpewOutStream: WriteStream = createWriteStream(this.pewpewStdOutS3File!.localFilePath, { flags: "a" });
+        const pewpewErrorStream: WriteStream = createWriteStream(this.pewpewStdErrS3File!.localFilePath, { flags: "a" });
+        previousOutputStreams = [pewpewOutStream, pewpewErrorStream];
         // Launch the test
         const pewpewPromise = new Promise<void>((resolve, reject) => {
           // Add named results file and restart at position
@@ -480,8 +495,6 @@ export class PewPewTest {
           if (this.iteration > 0 && versionGreaterThan(this.testMessage.version, VERSION_RESTART_TEST_AT_TIME)) {
             pewpewParamsThisRun.push("-t", `${Math.round((Date.now() - this.startTime!.getTime()) / 1000)}s`);
           }
-          const pewpewOutStream: WriteStream = createWriteStream(this.pewpewStdOutS3File!.localFilePath, { flags: "a" });
-          const pewpewErrorStream: WriteStream = createWriteStream(this.pewpewStdErrS3File!.localFilePath, { flags: "a" });
           this.log(`Running ${this.iteration}: ${pewpewPath} ${pewpewParamsThisRun.join(" ")}`, LogLevel.DEBUG, pewpewParams);
           const pewpewProcess = spawn(pewpewPath, pewpewParamsThisRun, { cwd: this.localPath, env: this.testMessage.envVariables })
           .on("error", (e: unknown) => {
@@ -550,17 +563,14 @@ export class PewPewTest {
             }
 
             this.pewpewProcess = undefined;
-            try { // Close the streams
-              pewpewOutStream.end();
-              pewpewErrorStream.end();
-            } catch (error) {
-              this.log("stream.end() failed for pewpew out or error write file stream", LogLevel.ERROR, error);
-            }
+            // Don't end pewpewOutStream/pewpewErrorStream here. "exit" can fire before stdout/stderr reach EOF, and
+            // ending them early truncates the log and throws ERR_STREAM_WRITE_AFTER_END on the last piped write.
+            // pipe() ends each file stream when its source ends, and a restart waits for them to close before
+            // appending the next run's output.
           });
           this.pewpewProcess = pewpewProcess;
-          // Wait for open events
-          pewpewOutStream.on("open", () => pewpewProcess.stdout.pipe(pewpewOutStream)); // To Splunk and S3
-          pewpewErrorStream.on("open", () => pewpewProcess.stderr.pipe(pewpewErrorStream)); // To Splunk and S3
+          // To Splunk and S3. pipe() ends both files once pewpew's stdout and stderr are drained
+          pipeChildOutput(pewpewProcess, { stdout: pewpewOutStream, stderr: pewpewErrorStream });
           // We want pewpew to die if we die. It's better to restart the test than to have an orphaned process that isn't being uploaded to s3
           // pewpewProcess.unref(); // Allows the parent (this) to exit without waiting for pewpew to exit
           this.log(`Removing Start Test Message from queue ${this.testMessage.receiptHandle}`, LogLevel.DEBUG);

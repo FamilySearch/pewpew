@@ -38,9 +38,7 @@ export const CompareIntegrationVsOnDemand: StoryFn = () => (
   </React.Fragment>
 );
 
-CompareIntegrationVsOnDemand.story = {
-  name: "Compare Integration vs OnDemand"
-};
+CompareIntegrationVsOnDemand.storyName = "Compare Integration vs OnDemand";
 
 export const CompareDiscoveryRuns: StoryFn = () => (
   <React.Fragment>
@@ -78,9 +76,7 @@ export const CompareDiscoveryGoodVsBad: StoryFn = () => (
   </React.Fragment>
 );
 
-CompareDiscoveryGoodVsBad.story = {
-  name: "Compare Good vs Bad Discovery Runs"
-};
+CompareDiscoveryGoodVsBad.storyName = "Compare Good vs Bad Discovery Runs";
 
 export const MismatchedEndpoints: StoryFn = () => (
   <React.Fragment>
@@ -94,9 +90,7 @@ export const MismatchedEndpoints: StoryFn = () => (
   </React.Fragment>
 );
 
-MismatchedEndpoints.story = {
-  name: "Mismatched Endpoints Comparison"
-};
+MismatchedEndpoints.storyName = "Mismatched Endpoints Comparison";
 
 // Deep Zoom test data with multiple tags - using valid histogram strings from working examples
 const deepZoomData1 = "{\"test\":\"DeepZoomCloud\",\"bin\":\"0.5.14\",\"bucketSize\":60}{\"index\":0,\"tags\":{\"_id\":\"0\",\"method\":\"POST\",\"url\":\"http://oauth2/v3/token\"}}{\"index\":1,\"tags\":{\"_id\":\"4\",\"method\":\"GET\",\"status\":\"200\",\"type\":\"dgs tile\",\"url\":\"http://deepzoom/image_files/*/*_*.jpg\"}}{\"index\":2,\"tags\":{\"_id\":\"4\",\"method\":\"GET\",\"status\":\"200\",\"type\":\"apid tile\",\"url\":\"http://deepzoom/image_files/*/*_*.jpg\"}}{\"index\":3,\"tags\":{\"_id\":\"5\",\"method\":\"GET\",\"status\":\"200\",\"type\":\"dgs uncached tile\",\"url\":\"http://deepzoom/image_files/*/*_*.jpg\"}}{\"index\":4,\"tags\":{\"_id\":\"5\",\"method\":\"GET\",\"status\":\"200\",\"type\":\"apid uncached tile\",\"url\":\"http://deepzoom/image_files/*/*_*.jpg\"}}{\"time\":1751306940,\"entries\":{\"0\":{\"rttHistogram\":\"HISTEwAAAAYAAAAAAAAAAwAAAAAAAAABAAAAAAAAD/8/8AAAAAAAAP8VAqkTAg\",\"statusCounts\":{\"200\":2}},\"1\":{\"rttHistogram\":\"HISTEwAAAAoAAAAAAAAAAwAAAAAAAAABAAAAAAAAAAI/8AAAAAAAALkVAtkBAjkCEwI\",\"statusCounts\":{\"200\":4}},\"2\":{\"rttHistogram\":\"HISTEwAAAAoAAAAAAAAAAwAAAAAAAAABAAAAAAAAAAI/8AAAAAAAANUSAmsCvQECVQI\",\"statusCounts\":{\"200\":4}},\"3\":{\"rttHistogram\":\"HISTEwAAAAQAAAAAAAAAAwAAAAAAAAABAAAAAAB///8/8AAAAAAAAJHRAQI\",\"statusCounts\":{\"200\":3}},\"4\":{\"rttHistogram\":\"HISTEwAAAAQAAAAAAAAAAwAAAAAAAAABAAAAAAA///8/8AAAAAAAALfPAQI\",\"statusCounts\":{\"200\":4}}}}";
@@ -115,6 +109,4 @@ export const DeepZoomMultipleTags: StoryFn = () => (
   </React.Fragment>
 );
 
-DeepZoomMultipleTags.story = {
-  name: "DeepZoom with Multiple Tags per _id"
-};
+DeepZoomMultipleTags.storyName = "DeepZoom with Multiple Tags per _id";

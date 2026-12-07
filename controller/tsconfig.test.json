@@ -32,7 +32,7 @@
     "types": ["node", "mocha", "chai"],
     "lib": ["ES2022", "esnext.asynciterable", "dom", "dom.iterable"]
   },
-  "exclude": ["node_modules", "pages/**/*", "components/**/*", "acceptance/wdio/**/*"],
+  "exclude": ["node_modules", "pages/**/*", "components/**/*", "acceptance/wdio/**/*", "src/theme/**/*.spec.ts"],
   "include": [
     "src/**/*",
     "test/**/*",

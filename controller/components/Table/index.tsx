@@ -22,10 +22,16 @@ export const SmallCell = styled(Div)`
   flex: 0 0 10%;
 `;
 
+// Quala table (mockup .tbl): surface rows, paper-2 uppercase header, border-colored row rules
 export const HtmlTable = styled.table`
-  color: white;
+  color: var(--ink-800);
   border-spacing: 0;
-  background-color: grey;
+  border-collapse: separate;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  font-size: 13px;
 `;
 
 export const HtmlTh = styled.th`
@@ -33,8 +39,15 @@ export const HtmlTh = styled.th`
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
-  padding: 5px;
-  background-color: black;
+  padding: 10px 14px;
+  background-color: var(--paper-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-500);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
 `;
 
 export const HtmlTd = styled.td`
@@ -42,7 +55,9 @@ export const HtmlTd = styled.td`
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
-  padding: 5px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
   &:not(:first-child) {
     padding-left: 2em;
   };
@@ -52,7 +67,10 @@ export const HtmlTd = styled.td`
 `;
 
 export const HtmlTr = styled.tr`
-  &:nth-child(even) {
-    background: #474747;
+  &:last-child > td {
+    border-bottom: 0;
+  };
+  &:hover > td {
+    background-color: var(--row-hover);
   };
 `;

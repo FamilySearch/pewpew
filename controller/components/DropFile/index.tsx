@@ -10,23 +10,21 @@ const DropzoneDiv = styled(Div)`
   width: 200px;
   flex-direction: column;
   align-items: center;
-  padding: 20px;
-  border-width: 10px;
-  border-radius: 2px;
-  border-color: #eeeeee;
-  border-style: dashed;
-  background-color: rgb(61, 64, 67);
-  color: rgb(242, 241, 239);
-  border-top-color: rgb(54, 54, 54);
-  border-right-color: rgb(54, 54, 54);
-  border-bottom-color: rgb(54, 54, 54);
-  border-left-color: rgb(54, 54, 54);
+  justify-content: center;
+  padding: 22px;
+  /* Quala drop zone (mockup .dz) */
+  border: 1.5px dashed var(--control-border);
+  border-radius: var(--radius);
+  background-color: var(--paper);
+  color: var(--ink-900);
+  font-weight: 600;
   outline: none;
-  transition: border .24s ease-in-out;
+  transition: border-color .15s, background-color .15s;
   margin: 2em;
-  &:hover {
+  &:hover, &:focus-visible {
     cursor: pointer;
-    border-color: rgb(30, 30, 30);
+    border-color: var(--euc-500);
+    background-color: var(--euc-50);
   }
 `;
 

@@ -8,11 +8,15 @@ const CheckboxDiv = styled(Div)`
 `;
 const Label = styled.label`
   display: inline-block;
-  border-radius: 6px;
-  height: 40px;
-  width: 30px;
-  margin-right: 3px;
-  line-height: 40px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  height: 32px;
+  min-width: 44px;
+  padding: 0 10px;
+  margin-right: 6px;
+  line-height: 30px;
+  font-size: 12.5px;
+  font-weight: 600;
   text-align: center;
   cursor: pointer;
 `;
@@ -44,7 +48,10 @@ export const CheckboxButton = ({
   text,
   onClick
 }: CheckboxButtonProps) => {
-  const style: React.CSSProperties = value ? { background: "#2AD705", color: "#ffffff" } : { background: "#dddddd", color: "black" };
+  // Quala chip (mockup .chip): selected is inverse, unselected is an outlined surface
+  const style: React.CSSProperties = value
+    ? { background: "var(--inverse-bg)", color: "var(--inverse-fg)", border: "1px solid var(--inverse-bg)" }
+    : { background: "var(--surface)", color: "var(--ink-700)", border: "1px solid var(--border-strong)" };
   return (
     <CheckboxDiv>
       <Input id={id} type="checkbox" checked={value} onClick={onClick} onChange={() => {/* noop */}} style={style} />

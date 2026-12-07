@@ -50,6 +50,7 @@ const ACCESS_DENIED_AUTHENTICATION_MESSAGE: JSX.Element = <><p>Please request ei
 
 const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element => {
   log("redirectUrl: " + redirectUrl, LogLevel.DEBUG);
+  const safeHref = redirectUrl ? toSafeHref(redirectUrl) : undefined;
   const clearCookies = () => {
     authLogout(true);
     Router.push("/", formatPageHref("/"))
@@ -71,7 +72,7 @@ const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element =>
         <div>{errorLoading}</div>
         {extraErrorMessage && <><div>&nbsp;</div><div>{extraErrorMessage}</div></>}
       </LoginColumn></Danger>}
-      {!token && redirectUrl && isSafeHref(redirectUrl) && <a href={redirectUrl}><LoginButton data-emphasis="high">Login to run performance tests</LoginButton></a>}
+      {!token && safeHref && <a href={safeHref}><LoginButton data-emphasis="high">Login to run performance tests</LoginButton></a>}
       <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
       <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
       {!token && <Alert>If you encounter extended issues, try&nbsp;<ActionButton onClick={clearCookies}>Clearing your Cookies</ActionButton></Alert>}
@@ -82,16 +83,20 @@ const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element =>
 /** A path on this site ("/x", not "//host" or "/\\host", which browsers read as another host), or an http(s) URL */
 const isRelativePath = (url: string): boolean => url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\");
 
-/** Only render a link for a relative path or an http(s) URL: never javascript: or data: */
-const isSafeHref = (url: string): boolean => {
+/**
+ * The href to link to for a redirect: a relative path, or the normalized http(s) URL. Anything else
+ * (javascript:, data:, garbage) gives undefined, so no link is rendered. The anchor uses this returned
+ * value, never the raw query-derived string.
+ */
+const toSafeHref = (url: string): string | undefined => {
   if (isRelativePath(url)) {
-    return true;
+    return url;
   }
   try {
-    const { protocol } = new URL(url);
-    return protocol === "https:" || protocol === "http:";
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 };
 

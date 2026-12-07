@@ -1,0 +1,54 @@
+import { CHART_POINT_EVENT, ChartPointDetails } from "./charts";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { ChartPointOverlay } from "./ChartPointOverlay";
+import React from "react";
+
+const details: ChartPointDetails = {
+  title: "1/15/2024, 12:00:00 PM",
+  yLabel: "RTT",
+  rows: [
+    { label: "GET /b", value: "9ms", color: "#222" },
+    { label: "GET /a", value: "5ms", color: "#111" }
+  ]
+};
+
+const open = () => act(() => { window.dispatchEvent(new CustomEvent(CHART_POINT_EVENT, { detail: details })); });
+
+describe("ChartPointOverlay", () => {
+  it("renders nothing until a chart is clicked", () => {
+    render(<ChartPointOverlay />);
+    expect(screen.queryByTestId("chart-point-overlay")).not.toBeInTheDocument();
+  });
+
+  it("shows the time and each series value when a chart point is clicked", () => {
+    render(<ChartPointOverlay />);
+    open();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("1/15/2024, 12:00:00 PM")).toBeInTheDocument();
+    expect(screen.getByText("GET /b")).toBeInTheDocument();
+    expect(screen.getByText("9ms")).toBeInTheDocument();
+  });
+
+  it("closes from the button, the backdrop and Escape", () => {
+    render(<ChartPointOverlay />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("chart-point-overlay")).not.toBeInTheDocument();
+    open();
+    fireEvent.click(screen.getByTestId("chart-point-backdrop"));
+    expect(screen.queryByTestId("chart-point-overlay")).not.toBeInTheDocument();
+    open();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("chart-point-overlay")).not.toBeInTheDocument();
+  });
+
+  it("focuses Close on open and returns focus to the trigger on close", () => {
+    render(<React.Fragment><button>trigger</button><ChartPointOverlay /></React.Fragment>);
+    const trigger = screen.getByText("trigger");
+    trigger.focus();
+    open();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(trigger).toHaveFocus();
+  });
+});

@@ -16,6 +16,7 @@ import {
   isTestManagerMessage,
   isYamlFile
 } from "../src/clientutil";
+import { ActionButton } from "../components/LinkButton";
 import DropFile from "../components/DropFile";
 import FilesList from "../components/FilesList";
 import { H1 } from "../components/Headers";
@@ -24,6 +25,8 @@ import { Line } from "rc-progress";
 import LinkButton from "../components/LinkButton";
 import { authPage } from "../src/authserver";
 import styled from "styled-components";
+import { themeColors } from "../src/theme/tokens";
+import { useThemeName } from "../src/theme/useThemeName";
 
 const TestUpdateRow = styled(Div)`
   flex-flow: row wrap;
@@ -41,13 +44,7 @@ const ButtonDiv = styled(Div)`
   align-items: center;
   justify-content: center;
 `;
-const UpdateYamlButton = styled.button`
-  font-size: 1.25rem;
-  width: 200px;
-  height: 50px;
-  text-align: center;
-  margin: 10px;
-`;
+const UpdateYamlButton = ActionButton;
 
 // What this returns or calls from the parents
 export interface TestUpdateProps {
@@ -66,6 +63,7 @@ export interface TestUpdateState {
 }
 
 const TestUpdate = ({ testId, authPermission }: TestUpdateProps) => {
+  const theme = useThemeName();
   let doubleClickCheck: boolean = false;
   const defaultState: TestUpdateState = {
     yamlFile: undefined,
@@ -96,7 +94,7 @@ const TestUpdate = ({ testId, authPermission }: TestUpdateProps) => {
   };
 
   const onRemoveFile = (event: React.MouseEvent<HTMLButtonElement>) => {
-    const button: HTMLButtonElement = event.target as HTMLButtonElement;
+    const button: HTMLButtonElement = event.currentTarget;
     const filename: string | undefined = button.name;
     if (!filename) { return; }
     if (isYamlFile(filename)) {
@@ -194,15 +192,15 @@ const TestUpdate = ({ testId, authPermission }: TestUpdateProps) => {
                       <Line
                         percent={state.uploadProgress}
                         strokeWidth={5} // left side (finished) of the line. "percent"
-                        strokeColor={"#5cf52d"}
+                        strokeColor={themeColors[theme]["euc-500"]}
                         trailWidth={3} // Right side (unfinished) of the line
                         strokeLinecap={"round"}
                       />
                       <Info>File Uploading: {state.uploadProgress}%</Info>
                     </Column>
                   : <>
-                      <UpdateYamlButton data-testid="update-yaml-button" type="submit">Update Yaml File</UpdateYamlButton>
-                      <LinkButton theme={{ buttonFontSize: "1.25rem", buttonWidth: "200px", buttonHeight: "50px" , buttonMargin: "10px"}}
+                      <UpdateYamlButton data-emphasis="high" data-testid="update-yaml-button" type="submit">Update Yaml File</UpdateYamlButton>
+                      <LinkButton theme={{ buttonMargin: "10px" }}
                         href={PAGE_TEST_STATUS_FORMAT(testId)}>Back to Test Status</LinkButton>
                     </>
                 }

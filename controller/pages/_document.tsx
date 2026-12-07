@@ -1,6 +1,7 @@
+import Document, { Head, Html, Main, NextScript } from "next/document";
 import type  { DocumentContext, DocumentInitialProps } from "next/document";
-import Document from "next/document";
 import { ServerStyleSheet } from "styled-components";
+import { themeInitScript } from "../src/theme/tokens";
 
 /**
  * Each page will be wrapped with this custom content.
@@ -31,6 +32,21 @@ class CustomDocument extends Document {
     } finally {
       sheet.seal();
     }
+  }
+
+  public render () {
+    return (
+      <Html lang="en">
+        <Head>
+          {/* Sets data-theme (light/dark) before first paint so dark-mode users never see a light flash */}
+          <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        </Head>
+        <body>
+          <Main />
+          <NextScript />
+        </body>
+      </Html>
+    );
   }
 }
 

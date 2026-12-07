@@ -38,9 +38,7 @@ export const IntOnDemandResult: StoryFn = () => (
   </React.Fragment>
 );
 
-IntOnDemandResult.story = {
-  name: "IntOnDemand Result"
-};
+IntOnDemandResult.storyName = "IntOnDemand Result";
 
 export const Discovery1Result: StoryFn = () => (
   <React.Fragment>
@@ -70,6 +68,4 @@ export const DeepZoomMultiTagResult: StoryFn = () => (
   </React.Fragment>
 );
 
-DeepZoomMultiTagResult.story = {
-  name: "DeepZoom Multi-Tag Result (same URL, different tags)"
-};
+DeepZoomMultiTagResult.storyName = "DeepZoom Multi-Tag Result (same URL, different tags)";

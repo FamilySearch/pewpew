@@ -6,7 +6,8 @@ import {
   NotesMetadata,
   NotesSearchResult,
   TestData,
-  TestOverviewData
+  TestOverviewData,
+  YamlFileContent
 } from "../types";
 import {
   LogLevel,
@@ -339,14 +340,35 @@ const PEWPEW_MAPPING_TAG = defineMappingTag<MappingCarrier, Record<string, unkno
   identify: () => false
 });
 // js-yaml 5's CORE_SCHEMA leaves out the `<<` merge key that 4.x's DEFAULT_SCHEMA had
+<<<<<<< HEAD
 export const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, PEWPEW_SCALAR_TAG, PEWPEW_SEQUENCE_TAG, PEWPEW_MAPPING_TAG);
+=======
+const PEWPEW_SCHEMA = CORE_SCHEMA.withTags(mergeTag, ...PEWPEW_YAML_TAGS);
+// About 10x the largest realistic config (thousands of endpoints x ~25 shared keys)
+export const MAX_TOTAL_MERGE_KEYS = 1_000_000;
+
+export interface ParsedYamlTestConfig {
+  endpoints: string[];
+  loadPatterns: LoadPatternSummary[];
+  providers: string[];
+  /** First line of the parser's error when the YAML could not be parsed, so callers can say why the summary is empty */
+  error?: string;
+}
+>>>>>>> origin/master
 
 // Parse YAML test config to extract load test details
-export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]; loadPatterns: LoadPatternSummary[]; providers: string[] } {
+export function parseYamlTestConfig (yamlContent: string): ParsedYamlTestConfig {
   try {
-    const parsed = yamlLoad(yamlContent, { schema: PEWPEW_SCHEMA }) as Record<string, unknown>;
+    const parsed = yamlLoad(yamlContent, {
+      schema: PEWPEW_SCHEMA,
+      // js-yaml 5's default of 10000 merge keys is hit by a shared `<<: *defaults` at a few hundred endpoints.
+      // Raise it, but keep a cap: this parses every YAML file in the test folder on the request thread,
+      // and a chain of anchors that each merge the previous one costs O(n^2).
+      maxTotalMergeKeys: MAX_TOTAL_MERGE_KEYS
+    }) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") {
-      return { endpoints: [], loadPatterns: [], providers: [] };
+      // Without an error, an empty or non-mapping file looks the same as a config with no endpoints
+      return { endpoints: [], loadPatterns: [], providers: [], error: "File is empty or not a YAML mapping" };
     }
 
     return {
@@ -356,8 +378,16 @@ export function parseYamlTestConfig (yamlContent: string): { endpoints: string[]
     };
   } catch (error) {
     log("Error parsing YAML for notes template", LogLevel.WARN, error);
-    return { endpoints: [], loadPatterns: [], providers: [] };
+    // js-yaml appends a multi-line source excerpt; the first line has the reason and position
+    const message = error instanceof Error ? error.message : String(error);
+    return { endpoints: [], loadPatterns: [], providers: [], error: message.split("\n")[0].trim() };
   }
+}
+
+// Spans stay single-backtick because markdownToConfluence only parses those, so any backtick in the text
+// (a user-uploaded file name, or characters js-yaml echoes into a reason) is swapped for '
+export function markdownCodeSpan (text: string): string {
+  return `\`${text.replaceAll("`", "'")}\``;
 }
 
 function formatLoadPatterns (loadPatterns: LoadPatternSummary[]): string {
@@ -376,23 +406,30 @@ export function generateNotesMarkdown ({
   dateString,
   testData,
   yamlContent,
-  yamlContents
+  yamlFiles
 }: {
   yamlFile: string;
   dateString: string;
   testData?: TestData;
+  /** A single YAML config, reported under the yamlFile name */
   yamlContent?: string;
-  yamlContents?: string[];
+  /** Every YAML file in the test folder, named so a parse error can say which file failed */
+  yamlFiles?: YamlFileContent[];
 }): { markdown: string; testOverview: TestOverviewData } {
   const monitoring = getMonitoringConfig();
   let endpoints: string[] = [];
   let loadPatterns: LoadPatternSummary[] = [];
   let providers: string[] = [];
 
-  // Support both single yamlContent and multiple yamlContents
-  const contentsToParse = yamlContents || (yamlContent ? [yamlContent] : []);
-  for (const content of contentsToParse) {
+  const parseFailures: { filename: string; error: string }[] = [];
+
+  // Support both single yamlContent and multiple yamlFiles
+  const filesToParse = yamlFiles || (yamlContent ? [{ filename: yamlFile, content: yamlContent }] : []);
+  for (const { filename, content } of filesToParse) {
     const parsed = parseYamlTestConfig(content);
+    if (parsed.error) {
+      parseFailures.push({ filename, error: parsed.error });
+    }
     endpoints = endpoints.concat(parsed.endpoints);
     loadPatterns = loadPatterns.concat(parsed.loadPatterns);
     providers = providers.concat(parsed.providers);
@@ -403,6 +440,7 @@ export function generateNotesMarkdown ({
     endpoints,
     loadPatterns,
     providers: providers.length > 0 ? providers : undefined,
+    parseErrors: parseFailures.length > 0 ? parseFailures.map(({ filename, error }) => `${filename}: ${error}`) : undefined,
     testStatus: testData?.status === undefined ? undefined : String(testData.status),
     startTime: testData?.startTime,
     endTime: testData?.endTime,
@@ -421,6 +459,12 @@ export function generateNotesMarkdown ({
   const endpointsList = endpoints.length > 0 ? endpoints.map((e) => `- ${e}`).join("\n") : "- No endpoints extracted";
   const providersList = providers.map((p) => "- " + p).join("\n");
   const providersSection = providers.length > 0 ? "### Providers\n" + providersList + "\n" : "";
+  // Without this, a file that failed to parse looks the same as a config with no endpoints
+  // Code spans, because js-yaml reasons like `unknown scalar tag !<!str>` would otherwise render as raw HTML
+  const parseErrorsSection = parseFailures.length > 0
+    ? "### YAML Parse Errors\n" + parseFailures.map(({ filename, error }) =>
+      `- ${markdownCodeSpan(filename)}: ${markdownCodeSpan(error)}`).join("\n") + "\n\n"
+    : "";
   const markdown = `# Performance Test Notes: ${yamlFile}
 
 ## Test Overview
@@ -433,7 +477,7 @@ export function generateNotesMarkdown ({
 | Duration | ${testOverview.duration || "N/A"} |
 | PewPew Version | ${testData?.version || "N/A"} |
 
-### Endpoints
+${parseErrorsSection}### Endpoints
 ${endpointsList}
 
 ### Load Patterns

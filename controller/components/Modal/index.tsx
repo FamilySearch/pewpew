@@ -18,7 +18,7 @@ const ModalBackdrop = styled.div`
   left: 0;
   width: 100%;
   height: 100%;
-  background-color: rgba(0, 0, 0, 0.5);
+  background-color: var(--scrim);
   z-index: 9;
 `;
 
@@ -28,10 +28,9 @@ const ModalDiv = styled.div`
   min-width: 300px;
   max-height: 85vh;
   position: fixed;
-  background: white;
-  border: 2px solid rgb(97, 97, 97);
+  border: 1px solid var(--border);
   transition: 1.1s ease-out;
-  box-shadow: -2rem 2rem 2rem rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-2);
   filter: blur(0);
   opacity: 1;
   visibility: visible;
@@ -39,10 +38,12 @@ const ModalDiv = styled.div`
   top: 50%;
   transform: translate(-50%, -50%) scale(1);
   z-index: 10;
-  background-color: rgb(61, 64, 67);
+  background-color: var(--surface);
+  color: var(--ink-800);
   display: flex;
   flex-direction: column;
-  border-radius: 8px;
+  border-radius: 14px;
+  overflow: hidden;
 
   @media (max-width: 768px) {
     width: 98vw;
@@ -56,21 +57,24 @@ const ModalDiv = styled.div`
   }
 `;
 const ModalTitle = styled.h2`
-  border-bottom: 1px solid #ccc;
-  padding: 1rem;
+  border-bottom: 1px solid var(--border);
+  padding: 16px 20px;
   margin: 0;
   flex-shrink: 0;
+  font-size: 17px;
+  text-align: left;
 `;
 const ModalContent = styled.div`
-  padding: 1rem;
+  padding: 18px 20px;
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
   min-height: 0; /* Allow flex item to shrink below content size */
 `;
 const ModalActions = styled.div`
-  border-top: 1px solid #ccc;
-  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--border);
+  background-color: var(--paper);
+  padding: 14px 20px;
   flex-shrink: 0;
   display: flex;
   gap: 0.5rem;
@@ -83,7 +87,7 @@ const ModalStyle = styled.div`
     visibility: hidden;
     filter: blur(8px);
     transform: translate(-50%, -50%) scale(0.33);
-    box-shadow: 1rem 0 0 rgba(0, 0, 0, 0.2);
+    box-shadow: none;
     }
     @supports (offset-rotation: 0deg) and
     (offset-rotation: 0deg) and
@@ -106,13 +110,13 @@ const ModalStyle = styled.div`
     }
     #submitBtn:disabled {
       cursor: default;
-      color: black;
-      border: 2px solid gray;
+      color: var(--ink-400);
+      border: 1px solid var(--border-strong);
       background: none;
     }
     #closeBtn {
       background: none;
-      border: 2px solid gray;
+      border: 1px solid var(--border-strong);
     }
     #centered-toggle-button {
     position: absolute;
@@ -243,7 +247,7 @@ export const Modal = forwardRef(({
       <ModalContent style={!scrollable ? {overflowY: "unset"} : {}}>{children}</ModalContent>{/* Any elements that are children of modal will be rendered here */}
       <ModalActions>
         {onSubmit &&
-          <Button onClick={submit} disabled={!isReady}>
+          <Button data-emphasis="high" onClick={submit} disabled={!isReady}>
             {submitText}
           </Button>
           }

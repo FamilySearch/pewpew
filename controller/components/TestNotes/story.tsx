@@ -4,6 +4,7 @@ import { TestNotes, TestNotesProps } from ".";
 import { AuthPermission } from "../../types";
 import { GlobalStyle } from "../Layout";
 import { PpaasTestId } from "@fs/ppaas-common/dist/src/ppaastestid";
+import { darkTwin } from "../../.storybook/darkTwin";
 
 const CollapsibleWrapper = (args: TestNotesProps) => {
   const [isExpanded, setIsExpanded] = useState(args.isExpanded ?? false);
@@ -129,3 +130,6 @@ export const ExpandedWithNotes: Story = {
   render: (args) => <CollapsibleWrapper {...args} />,
   name: "Collapsible - Starts Expanded"
 };
+
+/** Dark theme twin of UserWithNotes, pinned regardless of the toolbar */
+export const UserWithNotesDark = darkTwin(UserWithNotes);

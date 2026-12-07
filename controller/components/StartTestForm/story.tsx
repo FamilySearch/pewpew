@@ -8,6 +8,7 @@ import { PpaasTestId } from "@fs/ppaas-common/dist/src/ppaastestid";
 import { QueueInitialProps } from "../TestQueues";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
 import { VersionInitalProps } from "../PewPewVersions";
+import { darkTwin } from "../../.storybook/darkTwin";
 import { latestPewPewVersion } from "../../src/clientutil";
 
 /**
@@ -266,3 +267,8 @@ export const Error = () => (
     <StartTestForm {...propsEmpty} />
   </React.Fragment>
 );
+
+/** Dark theme twin of Default, pinned regardless of the toolbar */
+export const DefaultDark = darkTwin(Default);
+
+export const UploadingDark = darkTwin(Uploading);

@@ -135,12 +135,13 @@ describe("Test Result Component", () => {
       status: TestStatus.Finished
     };
     const { unmount } = render(<TestResults testData={twoResults} />);
-    expect(screen.getByTestId("results-file-dropdown")).toHaveStyle("border: 2px solid #6a7bb4");
+    // jsdom drops var() from computed styles, so the highlight is checked through its data attribute
+    expect(screen.getByTestId("results-file-dropdown")).toHaveAttribute("data-needs-choice", "true");
     unmount();
 
     render(<TestResults testData={{ ...twoResults, resultsFileLocation: [twoResults.resultsFileLocation![0]] }} />);
     fireEvent.change(screen.getByTestId("results-select"), { target: { value: "" } });
-    expect(screen.getByTestId("results-file-dropdown")).not.toHaveStyle("border: 2px solid #6a7bb4");
+    expect(screen.getByTestId("results-file-dropdown")).toHaveAttribute("data-needs-choice", "false");
   });
 
   it("should keep the restart hint while one of several results files is selected", () => {

@@ -4,6 +4,7 @@ import { GlobalStyle } from "../Layout";
 import { ParsedFileEntry } from "../TestResults/model";
 import { TestResultsCompare } from ".";
 import axios from "axios";
+import { darkTwin } from "../../.storybook/darkTwin";
 import { parseResultsData } from "../TestResults/utils";
 
 // Test result file paths
@@ -155,3 +156,6 @@ export const LargeResultComparison: StoryFn = () => {
     </React.Fragment>
   );
 };
+
+/** Dark theme twin of CompareDiscoveryRuns, pinned regardless of the toolbar */
+export const CompareDiscoveryRunsDark = darkTwin(CompareDiscoveryRuns);

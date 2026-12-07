@@ -22,6 +22,7 @@ import {
   setCookies,
   validateUrlDomain
 } from "../src/authserver";
+import { ActionButton } from "../components/LinkButton";
 import Div from "../components/Div";
 import { H1 } from "../components/Headers";
 import { JSX } from "react";
@@ -35,11 +36,7 @@ const LoginColumn = styled(Div)`
   text-align: center;
   justify-content: flex-start;
 `;
-const LoginButton = styled.button`
-  width: 250px;
-  height: 50px;
-  text-align: center;
-`;
+const LoginButton = ActionButton;
 
 // What this returns or calls from the parents
 export interface LoginProps {
@@ -53,6 +50,7 @@ const ACCESS_DENIED_AUTHENTICATION_MESSAGE: JSX.Element = <><p>Please request ei
 
 const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element => {
   log("redirectUrl: " + redirectUrl, LogLevel.DEBUG);
+  const safeHref = redirectUrl ? toSafeHref(redirectUrl) : undefined;
   const clearCookies = () => {
     authLogout(true);
     Router.push("/", formatPageHref("/"))
@@ -74,19 +72,39 @@ const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element =>
         <div>{errorLoading}</div>
         {extraErrorMessage && <><div>&nbsp;</div><div>{extraErrorMessage}</div></>}
       </LoginColumn></Danger>}
-      {!token && redirectUrl && <a href={redirectUrl}><LoginButton>Login to run performance tests</LoginButton></a>}
+      {!token && safeHref && <a href={safeHref}><LoginButton data-emphasis="high">Login to run performance tests</LoginButton></a>}
       <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
       <br/><br/><br/><br/><br/><br/><br/><br/><br/><br/>
-      {!token && <Alert>If you encounter extended issues, try&nbsp;<button onClick={clearCookies}>Clearing your Cookies</button></Alert>}
+      {!token && <Alert>If you encounter extended issues, try&nbsp;<ActionButton onClick={clearCookies}>Clearing your Cookies</ActionButton></Alert>}
     </LoginColumn>
   );
+};
+
+/** A path on this site ("/x", not "//host" or "/\\host", which browsers read as another host), or an http(s) URL */
+const isRelativePath = (url: string): boolean => url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\");
+
+/**
+ * The href to link to for a redirect: a relative path, or the normalized http(s) URL. Anything else
+ * (javascript:, data:, garbage) gives undefined, so no link is rendered. The anchor uses this returned
+ * value, never the raw query-derived string.
+ */
+const toSafeHref = (url: string): string | undefined => {
+  if (isRelativePath(url)) {
+    return url;
+  }
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 const getAndValidateUrlFromState = (state: string | string[] | undefined, hostUrl: string): string => {
   const redirectUrl: string = state && !Array.isArray(state) ? decodeURIComponent(state) : "";
   log("redirectUrl: " + redirectUrl, LogLevel.DEBUG, { redirectUrl, state });
 
-  if (redirectUrl === "" || redirectUrl.startsWith("/")) {
+  if (redirectUrl === "" || isRelativePath(redirectUrl)) {
     return redirectUrl;
   }
   try {

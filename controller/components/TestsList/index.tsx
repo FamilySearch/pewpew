@@ -12,6 +12,54 @@ import styled from "styled-components";
 
 const TestsDiv = styled(Div)`
   flex: initial;
+  ul {
+    list-style: none;
+    margin: 0.5rem 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+  }
+  /* A test per row: name and date, the test id button, then a status pill */
+  li {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background-color: var(--surface);
+    text-align: left;
+    transition: background-color .15s, border-color .15s;
+  }
+  li:hover {
+    background-color: var(--hover-surface);
+    border-color: var(--border-strong);
+  }
+  li > button, li > a {
+    margin: 0;
+  }
+`;
+const TestName = styled.span`
+  font-weight: 600;
+  color: var(--ink-900);
+`;
+const TestDate = styled.span`
+  color: var(--ink-500);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+`;
+const StatusPill = styled.span`
+  margin-left: auto;
+  padding: 2px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background-color: var(--paper-2);
+  color: var(--ink-700);
+  font-size: 12px;
+  font-weight: 600;
 `;
 
 interface TestIdData {
@@ -91,7 +139,9 @@ export const TestsList = ({
   const additionalFileJsx: JSX.Element[] = tests
     .map((testData: TestData) => ({ testData, ppaasTestId: PpaasTestId.getFromTestId(testData.testId)}))
     .map((testIdData: TestIdData) => (
-      <li key={testIdData.ppaasTestId.testId}>{testIdData.ppaasTestId.yamlFile} - {testIdData.ppaasTestId.date.toLocaleString()}&nbsp;
+      <li key={testIdData.ppaasTestId.testId}>
+        <TestName>{testIdData.ppaasTestId.yamlFile}</TestName>
+        <TestDate>{testIdData.ppaasTestId.date.toLocaleString()}</TestDate>
         {onClick
           ? <Button name={testIdData.ppaasTestId.testId} onClick={(event) => onClick(event, testIdData.testData)}>
               {testIdData.ppaasTestId.testId}
@@ -99,7 +149,7 @@ export const TestsList = ({
           : <LinkButton name={testIdData.ppaasTestId.testId} href={PAGE_TEST_STATUS_FORMAT(testIdData.ppaasTestId.testId)}>
               {testIdData.ppaasTestId.testId}
             </LinkButton>}
-        - {testIdData.testData.status}
+        <StatusPill>{testIdData.testData.status}</StatusPill>
       </li>
     ));
   return (

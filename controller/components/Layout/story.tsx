@@ -7,11 +7,18 @@ import { AuthPermission } from "../../types";
  * Source: https://storybook.js.org
  */
 
-const NO_DEV: OtherControllers = { ...OTHER_CONTROLLERS_DEFAULT };
+// Example controllers so the Environment selector has something to show
+const EXAMPLE_CONTROLLERS: OtherControllers = {
+  ...OTHER_CONTROLLERS_DEFAULT,
+  Integration: { url: "https://integration.example.com/", hover: "Integration environment" },
+  Beta: { url: "https://beta.example.com/", hover: "Beta environment" },
+  Production: { url: "https://prod.example.com/", hover: "Production environment" }
+};
+const NO_DEV: OtherControllers = { ...EXAMPLE_CONTROLLERS };
 delete NO_DEV["Integration"];
-const NO_TEST: OtherControllers = { ...OTHER_CONTROLLERS_DEFAULT };
+const NO_TEST: OtherControllers = { ...EXAMPLE_CONTROLLERS };
 delete NO_TEST["Beta"];
-const NO_PROD: OtherControllers = { ...OTHER_CONTROLLERS_DEFAULT };
+const NO_PROD: OtherControllers = { ...EXAMPLE_CONTROLLERS };
 delete NO_PROD["Production"];
 
 export default {

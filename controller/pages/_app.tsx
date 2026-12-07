@@ -72,7 +72,8 @@ export default function MyApp ({ Component, pageProps, router, runtimeConfig }: 
 MyApp.getInitialProps = async (appContext: AppContext): Promise<AppInitialProps & { runtimeConfig: RuntimeConfig }> => {
   const appProps = await App.getInitialProps(appContext);
   const runtimeConfig: RuntimeConfig = {
-    HIDE_ENVIRONMENT: process.env.HIDE_ENVIRONMENT || defaultRuntimeConfig.HIDE_ENVIRONMENT
+    HIDE_ENVIRONMENT: process.env.HIDE_ENVIRONMENT || defaultRuntimeConfig.HIDE_ENVIRONMENT,
+    OTHER_CONTROLLERS: process.env.OTHER_CONTROLLERS || defaultRuntimeConfig.OTHER_CONTROLLERS
   };
   return { ...appProps, runtimeConfig };
 };

@@ -54,6 +54,13 @@ describe("ChartPointOverlay", () => {
     expect(close).toHaveFocus();
   });
 
+  it("leaves Tab alone while the overlay is closed", () => {
+    render(<ChartPointOverlay />);
+    open();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(fireEvent.keyDown(window, { key: "Tab" })).toBe(true);
+  });
+
   it("focuses Close on open and returns focus to the trigger on close", () => {
     render(<React.Fragment><button>trigger</button><ChartPointOverlay /></React.Fragment>);
     const trigger = screen.getByText("trigger");

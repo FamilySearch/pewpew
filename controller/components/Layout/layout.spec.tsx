@@ -1,15 +1,16 @@
 vi.mock("../../src/authclient", () => ({
   logout: vi.fn()
 }));
+const runtimeConfig = vi.hoisted(() => ({ HIDE_ENVIRONMENT: "", OTHER_CONTROLLERS: "" }));
 vi.mock("../../src/runtimeConfig", () => ({
-  useRuntimeConfig: () => ({ HIDE_ENVIRONMENT: "" })
+  useRuntimeConfig: () => runtimeConfig
 }));
 vi.mock("next/head", () => ({ default: ({ children }: any) => <>{children}</> }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a> }));
 
+import Layout, { parseOtherControllers } from ".";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { AuthPermission } from "../../types";
-import Layout from ".";
 
 describe("Layout Component", () => {
   it("renders children", () => {
@@ -145,15 +146,97 @@ describe("Layout Component", () => {
     });
   });
 
-  it("renders other controllers when provided", () => {
+  describe("environment selector", () => {
     const otherControllers = {
-      beta: { url: "https://beta.example.com", hover: "Beta Controller" }
+      Beta: { url: "https://beta.example.com/", hover: "Beta environment" },
+      Production: { url: "https://prod.example.com/" }
     };
-    render(
-      <Layout authPermission={AuthPermission.User} otherControllers={otherControllers}>
+    const renderLayout = (controllers: Record<string, { url: string; hover?: string }> = otherControllers) => render(
+      <Layout authPermission={AuthPermission.User} otherControllers={controllers}>
         <span>content</span>
       </Layout>
     );
-    expect(screen.getByTestId("nav-beta")).toBeInTheDocument();
+
+    it("parses the OTHER_CONTROLLERS setting, dropping bad entries", () => {
+      const json = JSON.stringify({
+        Dev: { url: "https://dev.example.com/", hover: "Dev controller" },
+        Bad: { url: "javascript:alert(1)" },
+        Missing: {}
+      });
+      expect(parseOtherControllers(json)).toEqual({ Dev: { url: "https://dev.example.com/", hover: "Dev controller" } });
+      expect(parseOtherControllers("not json")).toEqual({});
+      expect(parseOtherControllers("[1,2]")).toEqual({});
+      expect(parseOtherControllers(undefined)).toEqual({});
+    });
+
+    it("builds the selector from the runtime OTHER_CONTROLLERS setting when no prop is passed", () => {
+      runtimeConfig.OTHER_CONTROLLERS = JSON.stringify({ Dev: { url: "https://dev.example.com/" } });
+      try {
+        render(<Layout authPermission={AuthPermission.User}><span>content</span></Layout>);
+        fireEvent.click(screen.getByTestId("env-selector"));
+        expect(screen.getByTestId("nav-dev")).toHaveAttribute("href", "https://dev.example.com/");
+      } finally {
+        runtimeConfig.OTHER_CONTROLLERS = "";
+      }
+    });
+
+    it("renders nothing when there are no other controllers", () => {
+      renderLayout({});
+      expect(screen.queryByTestId("env-selector")).not.toBeInTheDocument();
+    });
+
+    it("keeps the options hidden until the selector is opened", () => {
+      renderLayout();
+      const button = screen.getByTestId("env-selector");
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByTestId("nav-beta")).not.toBeInTheDocument();
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByTestId("nav-beta")).toBeInTheDocument();
+      expect(screen.getByTestId("nav-production")).toBeInTheDocument();
+    });
+
+    it("links each option to its controller URL and closes when one is chosen", () => {
+      renderLayout();
+      fireEvent.click(screen.getByTestId("env-selector"));
+      const option = screen.getByTestId("nav-beta");
+      expect(option).toHaveAttribute("href", "https://beta.example.com/");
+      expect(option).toHaveAttribute("title", "Beta environment");
+      expect(screen.getByText("Beta Controller")).toBeInTheDocument();
+      fireEvent.click(option);
+      expect(screen.queryByTestId("env-menu")).not.toBeInTheDocument();
+    });
+
+    it("moves focus to the first option when opened and closes when focus leaves", () => {
+      renderLayout();
+      fireEvent.click(screen.getByTestId("env-selector"));
+      expect(screen.getByTestId("nav-beta")).toHaveFocus();
+      fireEvent.blur(screen.getByTestId("nav-production"), { relatedTarget: document.body });
+      expect(screen.queryByTestId("env-menu")).not.toBeInTheDocument();
+    });
+
+    it("closes on Escape and on an outside click", () => {
+      renderLayout();
+      fireEvent.click(screen.getByTestId("env-selector"));
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByTestId("env-menu")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("env-selector"));
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByTestId("env-menu")).not.toBeInTheDocument();
+    });
+
+    it("moves between options with the arrow keys", () => {
+      renderLayout();
+      fireEvent.click(screen.getByTestId("env-selector"));
+      const first = screen.getByTestId("nav-beta");
+      const second = screen.getByTestId("nav-production");
+      first.focus();
+      fireEvent.keyDown(first, { key: "ArrowDown" });
+      expect(second).toHaveFocus();
+      fireEvent.keyDown(second, { key: "ArrowDown" });
+      expect(first).toHaveFocus();
+      fireEvent.keyDown(first, { key: "ArrowUp" });
+      expect(second).toHaveFocus();
+    });
   });
 });

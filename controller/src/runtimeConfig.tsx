@@ -2,10 +2,16 @@ import React, { createContext, useContext } from "react";
 
 export interface RuntimeConfig {
   HIDE_ENVIRONMENT: string;
+  /**
+   * Other controllers for the header's Environment selector, as JSON:
+   * {"Dev":{"url":"https://dev.example.com/","hover":"Dev controller"},"Prod":{"url":"https://example.com/"}}
+   */
+  OTHER_CONTROLLERS: string;
 }
 
 export const defaultRuntimeConfig: RuntimeConfig = {
-  HIDE_ENVIRONMENT: ""
+  HIDE_ENVIRONMENT: "",
+  OTHER_CONTROLLERS: ""
 };
 
 // Module-level singleton for non-React utility code (e.g. future additions to

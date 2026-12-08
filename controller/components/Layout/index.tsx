@@ -7,7 +7,7 @@ import {
   PAGE_START_TEST,
   PAGE_TEST_HISTORY
 } from "../../types";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ThemeName, setTheme, themeCss } from "../../src/theme/tokens";
 import { formatAssetHref, formatPageHref, getBasePath } from "../../src/clientutil";
 import styled, { createGlobalStyle } from "styled-components";
@@ -26,8 +26,36 @@ export type OtherControllers = Record<string, {
   }>;
 
 export const OTHER_CONTROLLERS_DEFAULT: OtherControllers = {
-  // This can be populated if you have multiple controllers to link to them
+  // This can be populated if you have multiple controllers to link to them,
+  // or set the OTHER_CONTROLLERS environment variable (JSON) per deployment
 };
+
+/**
+ * Parses the OTHER_CONTROLLERS runtime setting. Bad JSON, non-objects and entries without an http(s)
+ * url are dropped, so a typo in the setting hides the selector instead of breaking the page.
+ */
+export function parseOtherControllers (json: string | undefined): OtherControllers {
+  const result: OtherControllers = {};
+  if (!json) {
+    return result;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return result;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return result;
+  }
+  for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const { url, hover } = (value ?? {}) as { url?: unknown; hover?: unknown };
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) {
+      result[name] = { url, hover: typeof hover === "string" ? hover : undefined };
+    }
+  }
+  return result;
+}
 
 // Quala base styles. Every color is a CSS variable from src/theme/tokens.ts, so the light/dark
 // switch is just the data-theme attribute on <html>.
@@ -220,6 +248,73 @@ const HeaderLink = styled.a`
   }
 `;
 
+const EnvWrap = styled.div`
+  position: relative;
+`;
+
+const EnvButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hdr-line);
+  background-color: var(--hdr-ctl);
+  color: var(--hdr-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  &:hover, &[aria-expanded="true"] {
+    color: var(--hdr-strong);
+    border-color: var(--hdr-ctl-hover);
+  }
+  svg {
+    width: 14px;
+    height: 14px;
+    transition: transform .15s;
+  }
+  &[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+`;
+
+const EnvMenu = styled.div`
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-2);
+`;
+
+const EnvOption = styled.a`
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  &, &:visited, &:hover {
+    color: var(--ink-900);
+    text-decoration: none;
+  }
+  &:hover, &:focus-visible {
+    background-color: var(--hover-surface);
+  }
+  small {
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--ink-500);
+  }
+`;
+
 const ThemeButton = styled.button`
   width: 32px;
   height: 32px;
@@ -280,8 +375,111 @@ export const QualaMark = () => (
 const iconProps = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 const MoonIcon = () => <svg {...iconProps}><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>;
 const SunIcon = () => <svg {...iconProps}><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" /></svg>;
+const ChevronIcon = () => <svg {...iconProps}><path d="M6 9l6 6 6-6" /></svg>;
 const ExternalIcon = () => <svg {...iconProps}><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg>;
 const LogoutIcon = () => <svg {...iconProps}><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" /></svg>;
+
+/**
+ * Environment selector: a button that opens a menu with one link per other controller. Choosing an
+ * option follows its link to that controller's URL. Closes on Escape, an outside click or a choice,
+ * and the arrow keys move between options.
+ */
+export const EnvironmentSelector = ({ controllers }: { controllers: OtherControllers }) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const entries = Object.entries(controllers);
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const onPointer = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    // Every way of opening (click, Enter, Space, ArrowDown) lands focus in the menu
+    wrapRef.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (entries.length === 0) {
+    return null;
+  }
+
+  const moveFocus = (event: React.KeyboardEvent<HTMLElement>, step: 1 | -1) => {
+    event.preventDefault();
+    const items = Array.from(wrapRef.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? []);
+    if (items.length === 0) {
+      return;
+    }
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    items[(index + step + items.length) % items.length]?.focus();
+  };
+
+  return (
+    <EnvWrap
+      ref={wrapRef}
+      onBlur={(event: React.FocusEvent<HTMLDivElement>) => {
+        // Close when focus leaves the selector (e.g. tabbing past the last option)
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setOpen(false);
+        }
+      }}
+    >
+      <EnvButton
+        ref={buttonRef}
+        type="button"
+        data-testid="env-selector"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Switch to another controller"
+        onClick={() => setOpen((current) => !current)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            setOpen(true);
+            event.preventDefault();
+          }
+        }}
+      >
+        Environment <ChevronIcon />
+      </EnvButton>
+      {open && (
+        <EnvMenu role="menu" aria-label="Controllers" data-testid="env-menu">
+          {entries.map(([name, data]) => (
+            <EnvOption
+              key={name}
+              role="menuitem"
+              data-testid={`nav-${name.toLowerCase()}`}
+              href={data.url}
+              title={data.hover}
+              onClick={() => setOpen(false)}
+              onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => {
+                if (event.key === "ArrowDown") { moveFocus(event, 1); }
+                if (event.key === "ArrowUp") { moveFocus(event, -1); }
+              }}
+            >
+              {name} Controller
+              {data.hover && <small>{data.hover}</small>}
+            </EnvOption>
+          ))}
+        </EnvMenu>
+      )}
+    </EnvWrap>
+  );
+};
 
 /** Light/dark switch. The choice is stored in localStorage; with none stored the OS preference wins. */
 export const ThemeToggle = () => {
@@ -325,9 +523,11 @@ export const Layout = ({
     title = "Quala - PewPew Load Testing",
     children,
     authPermission,
-    otherControllers = OTHER_CONTROLLERS_DEFAULT
+    otherControllers
   }: LayoutProps) => {
-    const { HIDE_ENVIRONMENT } = useRuntimeConfig();
+    const { HIDE_ENVIRONMENT, OTHER_CONTROLLERS } = useRuntimeConfig();
+    // A prop wins (stories, tests); otherwise the built-in list plus the OTHER_CONTROLLERS setting
+    otherControllers ??= { ...OTHER_CONTROLLERS_DEFAULT, ...parseOtherControllers(OTHER_CONTROLLERS) };
     const [currentPage, setCurrentPage] = useState<string>();
     const visibleControllers: OtherControllers = {};
     for (const [name, data] of Object.entries(otherControllers)) {
@@ -396,9 +596,7 @@ export const Layout = ({
             <HeaderLink href={PAGE_YAML_WRITER} title="Create a PewPew YAML load test (opens in a new tab)" target="_blank" rel="noopener noreferrer">
               Yaml Creator <ExternalIcon />
             </HeaderLink>
-            {Object.entries(visibleControllers).map(([name, data]) =>
-              <HeaderLink key={name} data-testid={`nav-${name.toLowerCase()}`} href={data.url} title={data.hover}>{name} Controller</HeaderLink>
-            )}
+            <EnvironmentSelector controllers={visibleControllers} />
             <ThemeToggle />
             <NavLink data-testid="nav-logout" href={API_LOGOUT} title="Log out of the controller" onClick={() => authLogout()}>
               <LogoutIcon />&nbsp;Logout

@@ -45,8 +45,8 @@ const DOWNLOAD_PEWPEW: boolean = process.env.DOWNLOAD_PEWPEW?.toLowerCase() === 
 const LOCAL_FILE_LOCATION: string = process.env.LOCAL_FILE_LOCATION || process.env.TEMP || "/tmp";
 const RESULTS_FILE_MAX_WAIT: number = parseInt(process.env.RESULTS_FILE_MAX_WAIT || "0", 10) || 5000; // S3_UPLOAD_INTERVAL + this Could take up to a minute
 const KILL_MAX_WAIT: number = parseInt(process.env.KILL_MAX_WAIT || "0", 10) || 180000; // How long to wait between SIGINT (Ctrl-C) and SIGKILL
-// How long a restart waits for the previous run's stdout/stderr files to finish writing before appending to them
-const PREVIOUS_OUTPUT_CLOSE_TIMEOUT_MS: number = 5000;
+// How long to wait for a finished run's stdout/stderr files to finish writing, before the final upload or a restart
+const OUTPUT_CLOSE_TIMEOUT_MS: number = 5000;
 const ALLOW_TEST_OVERAGE: number = parseInt(process.env.ALLOW_TEST_OVERAGE || "0", 10) || 300000;
 export const SPLUNK_FORWARDER_EXTRA_TIME: number = parseInt(process.env.SPLUNK_FORWARDER_EXTRA_TIME || "0", 10) || 10000;
 export const SPLUNK_LOGS_CLEANUP: boolean = process.env.SPLUNK_LOGS_CLEANUP?.toLowerCase() === "true";
@@ -156,6 +156,8 @@ export class PewPewTest {
   protected pewpewStdOutS3File: PpaasS3File | undefined;
   protected pewpewStdErrS3File: PpaasS3File | undefined;
   protected pewpewResultsS3File: PpaasS3File | undefined;
+  /** The current run's stdout/stderr files, which pipe() may still be flushing after pewpew exits */
+  protected pewpewOutputStreams: WriteStream[] = [];
   public static readonly serverStart: Date = new Date();
 
   public constructor (testMessage: PpaasTestMessage) {
@@ -468,12 +470,10 @@ export class PewPewTest {
       const minTimeForRetry = this.startTime.getTime() + MIN_RUNTIME_FOR_RETRY;
       this.started = true;
       let pewpewRestart;
-      // The previous run's output files, which pipe() may still be flushing after pewpew exits
-      let previousOutputStreams: WriteStream[] = [];
       do {
         // Finish the previous run's output before appending this run's, so the files stay in order
-        if (previousOutputStreams.length > 0 && !await waitForStreamsClosed(previousOutputStreams, PREVIOUS_OUTPUT_CLOSE_TIMEOUT_MS)) {
-          this.log(`Previous pewpew output files did not close within ${PREVIOUS_OUTPUT_CLOSE_TIMEOUT_MS}ms, restarting anyway`, LogLevel.WARN);
+        if (this.pewpewOutputStreams.length > 0 && !await waitForStreamsClosed(this.pewpewOutputStreams, OUTPUT_CLOSE_TIMEOUT_MS)) {
+          this.log(`Previous pewpew output files did not close within ${OUTPUT_CLOSE_TIMEOUT_MS}ms, restarting anyway`, LogLevel.WARN);
         }
         if (this.stopCalled) {
           break;
@@ -483,7 +483,7 @@ export class PewPewTest {
         // Append mode, so a restart adds to the same files
         const pewpewOutStream: WriteStream = createWriteStream(this.pewpewStdOutS3File!.localFilePath, { flags: "a" });
         const pewpewErrorStream: WriteStream = createWriteStream(this.pewpewStdErrS3File!.localFilePath, { flags: "a" });
-        previousOutputStreams = [pewpewOutStream, pewpewErrorStream];
+        this.pewpewOutputStreams = [pewpewOutStream, pewpewErrorStream];
         // Launch the test
         const pewpewPromise = new Promise<void>((resolve, reject) => {
           // Add named results file and restart at position
@@ -909,6 +909,11 @@ export class PewPewTest {
           this.ppaasTestStatus.errors = [...(this.ppaasTestStatus.errors || []), "Pewpew never exited."];
           await this.sendTestStatus(MessageType.TestError);
         }
+      }
+      // pewpew has exited, but pipe() may still be writing its last output. Let the files close so the final upload has all of it
+      if (!this.pewpewRunning && this.pewpewOutputStreams.length > 0
+        && !await waitForStreamsClosed(this.pewpewOutputStreams, OUTPUT_CLOSE_TIMEOUT_MS)) {
+        this.log(`pewpew output files did not close within ${OUTPUT_CLOSE_TIMEOUT_MS}ms, uploading them anyway`, LogLevel.WARN);
       }
       // Upload the final results. Only the results file should be public
       const fileUploads = [

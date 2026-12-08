@@ -6,7 +6,8 @@ export function darkTwin<T extends object> (story: T) {
   const base = typeof story === "function" ? { render: story } : story;
   return {
     ...base,
-    name: "Dark",
+    // Let Storybook name it from the export (DefaultDark, UploadingDark) so a file with two twins has no duplicates
+    name: (base as { name?: string }).name ? `${(base as { name?: string }).name} Dark` : undefined,
     globals: { ...(base as { globals?: Record<string, unknown> }).globals, theme: "dark" }
   };
 }

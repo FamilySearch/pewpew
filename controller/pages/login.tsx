@@ -80,8 +80,12 @@ const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element =>
   );
 };
 
+// Browsers strip tab/CR/LF from URLs, so "/\t/evil.com" would become "//evil.com": reject whitespace and control characters
+const hasUnsafeUrlCharacter = (url: string): boolean => /\s/.test(url) || Array.from(url).some((c) => c < " " || c === "\u007F");
+
 /** A path on this site ("/x", not "//host" or "/\\host", which browsers read as another host), or an http(s) URL */
-const isRelativePath = (url: string): boolean => url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\");
+const isRelativePath = (url: string): boolean =>
+  url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\") && !hasUnsafeUrlCharacter(url);
 
 /**
  * The href to link to for a redirect: a relative path, or the normalized http(s) URL. Anything else

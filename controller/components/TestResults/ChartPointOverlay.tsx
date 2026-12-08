@@ -139,6 +139,10 @@ export const ChartPointOverlay = (): React.JSX.Element | null => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setDetails(undefined);
+      } else if (event.key === "Tab") {
+        // aria-modal: Close is the only focusable element, so keep focus on it instead of the page behind
+        event.preventDefault();
+        closeRef.current?.focus();
       }
     };
     window.addEventListener("keydown", onKey);

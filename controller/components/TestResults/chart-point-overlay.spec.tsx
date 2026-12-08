@@ -42,6 +42,18 @@ describe("ChartPointOverlay", () => {
     expect(screen.queryByTestId("chart-point-overlay")).not.toBeInTheDocument();
   });
 
+  it("keeps Tab and Shift+Tab on Close while open", () => {
+    render(<React.Fragment><button>behind</button><ChartPointOverlay /></React.Fragment>);
+    open();
+    const close = screen.getByRole("button", { name: "Close" });
+    screen.getByText("behind").focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(close).toHaveFocus();
+    screen.getByText("behind").focus();
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(close).toHaveFocus();
+  });
+
   it("focuses Close on open and returns focus to the trigger on close", () => {
     render(<React.Fragment><button>trigger</button><ChartPointOverlay /></React.Fragment>);
     const trigger = screen.getByText("trigger");

@@ -547,6 +547,14 @@ describe("crosshair and click details", () => {
     ]);
   });
 
+  it("passes formattedValue to label callbacks that read only it", () => {
+    const chart = detailChart();
+    chart.options.plugins.tooltip.callbacks.label = ({ formattedValue }: { formattedValue: string }) => formattedValue + "ms";
+    chart.scales = { y: { getLabelForValue: (value: number) => value.toLocaleString() } };
+    const details = chartPointDetails(chart, new Event("click"));
+    expect(details?.rows.map((row) => row.value)).toEqual(["9ms", "5ms"]);
+  });
+
   it("tells the page about a click inside the plot", () => {
     const listener = vi.fn();
     window.addEventListener(CHART_POINT_EVENT, listener);

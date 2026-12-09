@@ -362,7 +362,7 @@ export function parseYamlTestConfig (yamlContent: string): ParsedYamlTestConfig 
       // and a chain of anchors that each merge the previous one costs O(n^2).
       maxTotalMergeKeys: MAX_TOTAL_MERGE_KEYS
     }) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object") {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       // Without an error, an empty or non-mapping file looks the same as a config with no endpoints
       return { endpoints: [], loadPatterns: [], providers: [], error: "File is empty or not a YAML mapping" };
     }
@@ -420,7 +420,7 @@ export function generateNotesMarkdown ({
   const parseFailures: { filename: string; error: string }[] = [];
 
   // Support both single yamlContent and multiple yamlFiles
-  const filesToParse = yamlFiles || (yamlContent ? [{ filename: yamlFile, content: yamlContent }] : []);
+  const filesToParse = yamlFiles || (yamlContent !== undefined ? [{ filename: yamlFile, content: yamlContent }] : []);
   for (const { filename, content } of filesToParse) {
     const parsed = parseYamlTestConfig(content);
     if (parsed.error) {

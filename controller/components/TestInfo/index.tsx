@@ -92,7 +92,7 @@ const ProgressMeta = styled.div`
   gap: 4px 12px;
   margin-bottom: 6px;
   font-size: 13px;
-  color: var(--ink-600, var(--ink-500));
+  color: var(--ink-500);
   strong {
     color: var(--ink-900);
     font-variant-numeric: tabular-nums;

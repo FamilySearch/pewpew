@@ -8,7 +8,9 @@ import {
   formatPageHref,
   getBasePath,
   getMaxVersion,
+  isRelativePath,
   latestPewPewVersion,
+  toSafeHref,
   versionSort
 } from "../src/clientutil";
 import { expect } from "chai";
@@ -448,5 +450,36 @@ describe("Client Utils", () => {
       expect(errorMessage).to.equal("[object Object]");
       done();
     });
+  });
+
+  describe("isRelativePath", () => {
+    for (const url of ["/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "//evil.com", "/\\evil.com", "/x\u007F", "https://evil.com", ""]) {
+      it(`should reject ${JSON.stringify(url)}`, () => {
+        expect(isRelativePath(url)).to.equal(false);
+      });
+    }
+
+    for (const url of ["/", "/test?x=1", "/a b", "/results?testId=abc#top"]) {
+      it(`should accept ${JSON.stringify(url)}`, () => {
+        expect(isRelativePath(url)).to.equal(true);
+      });
+    }
+  });
+
+  describe("toSafeHref", () => {
+    it("should return relative paths unchanged", () => {
+      expect(toSafeHref("/test?x=1")).to.equal("/test?x=1");
+    });
+
+    it("should normalize http(s) URLs", () => {
+      expect(toSafeHref("https://example.com/x")).to.equal("https://example.com/x");
+      expect(toSafeHref("HTTP://Example.com")).to.equal("http://example.com/");
+    });
+
+    for (const url of ["javascript:alert(1)", "data:text/html,hi", "/\t/evil.com", "not a url"]) {
+      it(`should return undefined for ${JSON.stringify(url)}`, () => {
+        expect(toSafeHref(url)).to.equal(undefined);
+      });
+    }
   });
 });

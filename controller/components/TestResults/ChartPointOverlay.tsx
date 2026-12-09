@@ -71,6 +71,10 @@ const List = styled.ul`
   margin: 0;
   padding: 4px 20px 12px;
   overflow-y: auto;
+  &:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
 `;
 
 const Item = styled.li`
@@ -113,6 +117,7 @@ const Value = styled.span`
 export const ChartPointOverlay = (): React.JSX.Element | null => {
   const [details, setDetails] = useState<ChartPointDetails | undefined>(undefined);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const isOpen = details !== undefined;
 
   useEffect(() => {
@@ -141,9 +146,10 @@ export const ChartPointOverlay = (): React.JSX.Element | null => {
         setDetails(undefined);
       } else if (event.key === "Tab" && !(event.ctrlKey || event.altKey || event.metaKey || event.isComposing)) {
         // Leave modified Tab (Ctrl/Meta+Tab switch tabs/windows) and IME composition to the browser
-        // aria-modal: Close is the only focusable element, so keep focus on it instead of the page behind
+        // aria-modal: focus cycles between Close and the scrollable list (so arrow and Page keys can scroll
+        // long series lists), never the page behind. With two stops, Tab and Shift+Tab both just toggle.
         event.preventDefault();
-        closeRef.current?.focus();
+        (document.activeElement === closeRef.current ? listRef.current : closeRef.current)?.focus();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -165,7 +171,7 @@ export const ChartPointOverlay = (): React.JSX.Element | null => {
           </div>
           <Close ref={closeRef} type="button" onClick={close} aria-label="Close" title="Close">×</Close>
         </Header>
-        <List>
+        <List ref={listRef} tabIndex={0} aria-label="Series values">
           {details.rows.map((row, i) => (
             <Item key={`${row.label}-${i}`}>
               <Swatch style={{ backgroundColor: row.color }} />

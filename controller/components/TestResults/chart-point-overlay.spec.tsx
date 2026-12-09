@@ -42,15 +42,22 @@ describe("ChartPointOverlay", () => {
     expect(screen.queryByTestId("chart-point-overlay")).not.toBeInTheDocument();
   });
 
-  it("keeps Tab and Shift+Tab on Close while open", () => {
+  it("cycles Tab and Shift+Tab between Close and the scrollable list while open", () => {
     render(<React.Fragment><button>behind</button><ChartPointOverlay /></React.Fragment>);
     open();
     const close = screen.getByRole("button", { name: "Close" });
-    screen.getByText("behind").focus();
+    const list = screen.getByRole("list", { name: "Series values" });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(list).toHaveFocus();
     fireEvent.keyDown(window, { key: "Tab" });
     expect(close).toHaveFocus();
-    screen.getByText("behind").focus();
     fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(list).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(close).toHaveFocus();
+    screen.getByText("behind").focus();
+    fireEvent.keyDown(window, { key: "Tab" });
     expect(close).toHaveFocus();
   });
 

@@ -267,6 +267,14 @@ endpoints: "not-an-object"
       expect(result.error).to.equal("File is empty or not a YAML mapping");
     });
 
+    for (const content of ["[]", "- endpoint"]) {
+      it(`should return an error when YAML is a sequence (${content})`, () => {
+        const result = parseYamlTestConfig(content);
+        expect(result.endpoints).to.have.length(0);
+        expect(result.error).to.equal("File is empty or not a YAML mapping");
+      });
+    }
+
     // js-yaml itself throws for these, so they already surface through the catch
     for (const [name, content] of [["an empty file", ""], ["only comments", "# nothing here\n"]]) {
       it(`should return an error when YAML is ${name}`, () => {
@@ -556,6 +564,16 @@ endpoints:
       expect(testOverview.parseErrors![0]).to.match(/^broken\.yaml: .*duplicate/i);
       expect(testOverview.parseErrors![0]).to.not.include("\n");
       expect(markdown).to.include("### YAML Parse Errors\n- `broken.yaml`: `");
+    });
+
+    it("should report a parse error for an empty single yamlContent, like the yamlFiles path", () => {
+      const { testOverview } = generateNotesMarkdown({
+        yamlFile: "test.yaml",
+        dateString: "20260101T120000000",
+        yamlContent: ""
+      });
+      expect(testOverview.parseErrors).to.have.length(1);
+      expect(testOverview.parseErrors![0]).to.match(/^test\.yaml: /);
     });
 
     it("should name the test's yamlFile when a single yamlContent fails to parse", () => {

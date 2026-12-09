@@ -22,7 +22,7 @@ const ThemeSync = ({ theme, children }) => {
 
 const withQualaTheme = (Story, context) => {
   const theme = context.globals.theme === "dark" ? "dark" : "light";
-  return React.createElement(ThemeSync, { theme }, React.createElement(GlobalStyle), Story());
+  return React.createElement(ThemeSync, { theme }, React.createElement(GlobalStyle), React.createElement(Story));
 };
 
 // https://github.com/storybookjs/storybook/blob/next/MIGRATION.md#default-export-in-previewjs

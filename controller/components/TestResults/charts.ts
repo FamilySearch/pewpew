@@ -101,7 +101,11 @@ export function chartPointDetails (chart: Chart, nativeEvent: Event): ChartPoint
     }
     time ??= new Date(raw.x).getTime();
     const text = labelCallback
-      ? [labelCallback({ chart, dataset, datasetIndex, dataIndex: index, raw, parsed: raw, label: "" })].flat().join(" ")
+      ? [labelCallback({
+          chart, dataset, datasetIndex, dataIndex: index, raw, parsed: raw, label: "",
+          // Chart.js passes the y scale's label to tooltip callbacks, and some (RTT, totalCalls) read only this
+          formattedValue: chart.scales?.y?.getLabelForValue(raw.y) ?? raw.y.toLocaleString()
+        })].flat().join(" ")
       : `${dataset.label}: ${raw.y.toLocaleString()}`;
     const split = text.lastIndexOf(": ");
     rows.push({

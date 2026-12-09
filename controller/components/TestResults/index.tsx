@@ -92,7 +92,7 @@ const CompareActions = styled.div`
   align-items: center;
   gap: 8px 10px;
   margin: 0 0 1rem;
-  color: var(--ink-600, var(--ink-500));
+  color: var(--ink-500);
   font-size: 13.5px;
 `;
 

@@ -13,7 +13,13 @@ import type {
 } from "next";
 import { LogLevel, log } from "../src/log";
 import { LogLevel as LogLevelServer, log as logServer } from "@fs/ppaas-common";
-import { formatError, formatPageHref, getHostUrl } from "../src/clientutil";
+import {
+  formatError,
+  formatPageHref,
+  getHostUrl,
+  isRelativePath,
+  toSafeHref
+} from "../src/clientutil";
 import {
   getLoginApiUrl,
   getRefreshTokenFromCookie,
@@ -80,30 +86,6 @@ const Login = ({ token, redirectUrl, errorLoading }: LoginProps): JSX.Element =>
   );
 };
 
-// Browsers strip tab/CR/LF from URLs, so "/\t/evil.com" would become "//evil.com": reject whitespace and control characters
-const hasUnsafeUrlCharacter = (url: string): boolean => /\s/.test(url) || Array.from(url).some((c) => c < " " || c === "\u007F");
-
-/** A path on this site ("/x", not "//host" or "/\\host", which browsers read as another host), or an http(s) URL */
-const isRelativePath = (url: string): boolean =>
-  url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\") && !hasUnsafeUrlCharacter(url);
-
-/**
- * The href to link to for a redirect: a relative path, or the normalized http(s) URL. Anything else
- * (javascript:, data:, garbage) gives undefined, so no link is rendered. The anchor uses this returned
- * value, never the raw query-derived string.
- */
-const toSafeHref = (url: string): string | undefined => {
-  if (isRelativePath(url)) {
-    return url;
-  }
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
 const getAndValidateUrlFromState = (state: string | string[] | undefined, hostUrl: string): string => {
   const redirectUrl: string = state && !Array.isArray(state) ? decodeURIComponent(state) : "";
   log("redirectUrl: " + redirectUrl, LogLevel.DEBUG, { redirectUrl, state });
@@ -111,14 +93,16 @@ const getAndValidateUrlFromState = (state: string | string[] | undefined, hostUr
   if (redirectUrl === "" || isRelativePath(redirectUrl)) {
     return redirectUrl;
   }
+  let url: URL;
   try {
-    const url: URL = new URL(redirectUrl, hostUrl);
+    url = new URL(redirectUrl, hostUrl);
     validateUrlDomain(url);
   } catch (error) {
     log("Error parsing redirect url from query.state", LogLevel.WARN, error, { state, hostUrl });
     throw error;
   }
-  return redirectUrl;
+  // Redirect to the URL we validated, not the raw string
+  return url.href;
 };
 
 // Three ways to get this page:

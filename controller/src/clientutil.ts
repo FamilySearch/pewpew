@@ -162,6 +162,30 @@ export function getMaxVersion (pewpewVersions: string[]): string {
 
 export const isYamlFile = (filename: string) => filename.endsWith(".yaml") || filename.endsWith(".yml");
 
+// Browsers strip tab/CR/LF from URLs, so "/\t/evil.com" would become "//evil.com": reject control characters (tab/CR/LF and other C0, DEL)
+export const hasUnsafeUrlCharacter = (url: string): boolean => Array.from(url).some((c) => c < " " || c === "\u007F");
+
+/** A path on this site ("/x", not "//host" or "/\\host", which browsers read as another host) */
+export const isRelativePath = (url: string): boolean =>
+  url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\") && !hasUnsafeUrlCharacter(url);
+
+/**
+ * The href to link to for a redirect: a relative path, or the normalized http(s) URL. Anything else
+ * (javascript:, data:, garbage) gives undefined, so no link is rendered. The anchor uses this returned
+ * value, never the raw query-derived string.
+ */
+export const toSafeHref = (url: string): string | undefined => {
+  if (isRelativePath(url)) {
+    return url;
+  }
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * Attempts to determined if the current URL is a CName;
  * @param req {IncomingMessage} A Request object. Required if server side, will be undefined clientside

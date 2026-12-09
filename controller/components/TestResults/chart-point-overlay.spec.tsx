@@ -54,6 +54,15 @@ describe("ChartPointOverlay", () => {
     expect(close).toHaveFocus();
   });
 
+  it("leaves Ctrl, Alt and Meta+Tab and IME Tab alone while open", () => {
+    render(<ChartPointOverlay />);
+    open();
+    expect(fireEvent.keyDown(window, { key: "Tab", ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: "Tab", altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: "Tab", metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: "Tab", isComposing: true })).toBe(true);
+  });
+
   it("leaves Tab alone while the overlay is closed", () => {
     render(<ChartPointOverlay />);
     open();

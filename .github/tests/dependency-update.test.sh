@@ -81,7 +81,14 @@ case "$1" in
       exit 0
     fi
     echo '{"metadata":{"vulnerabilities":{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}}}' ;;
-  ls) echo '{"dependencies":{}}' ;;
+  ls)
+    # NPM_LS_EMPTY_AFTER_INSTALL=1: `npm ls` prints nothing while the last
+    # tree-changing call was an install, as if npm left node_modules unreadable.
+    if [ "${NPM_LS_EMPTY_AFTER_INSTALL:-}" = 1 ] \
+      && grep -E '^(install|update|ci|audit fix)' "${NPM_CALLS:-/dev/null}" | tail -n 1 | grep -q '^install'; then
+      exit 1
+    fi
+    echo '{"dependencies":{}}' ;;
   update|ci) exit 0 ;;
   view)
     spec="$2"
@@ -110,7 +117,18 @@ case "$1" in
       fi
       jq_in_place package.json '.dependencies[$n] = "^" + $v' --arg n "$name" --arg v "$ver"
       jq_in_place package-lock.json '.packages[""].dependencies[$n] = "^" + $v' --arg n "$name" --arg v "$ver"
+      moved_map=$(jq -c --arg n "$name" --arg v "$ver" '. + {($n): $v}' <<< "${moved_map:-{\}}")
     done
+    # A real install writes each new version's own entry, peers included: every
+    # copy it moved now peers the other moved packages at their new versions,
+    # the way the real releases of an exact-peer pair declare each other.
+    if [ -n "${moved_map:-}" ]; then
+      jq_in_place package-lock.json '.packages |= with_entries(
+          ((.key | capture("node_modules/(?<n>(@[^/]+/)?[^/]+)$") | .n)? // null) as $n
+          | if $n and $m[$n] == .value.version and .value.peerDependencies then
+              .value.peerDependencies |= with_entries(if $m[.key] then .value = $m[.key] else . end)
+            else . end)' --argjson m "$moved_map"
+    fi
     IFS=';' read -ra disturbs <<< "${NPM_INSTALL_DISTURB:-}"
     for m in ${disturbs[@]+"${disturbs[@]}"}; do
       [ -n "$m" ] || continue
@@ -215,6 +233,10 @@ has   "pair: coverage-v8 is an ordinary update" "| \`@vitest/coverage-v8\` | 5.0
 lacks "pair: nothing held back" "Held back by a dependent" "$D.out/body.md"
 check "pair: report has no held rows" "0" "$(field "$D" '.heldByRange | length')"
 check "pair: report counts both updates" "2" "$(field "$D" '.updated | length')"
+check "pair: vitest peers the new coverage-v8" "5.0.5" \
+  "$(jq -r '.packages["node_modules/vitest"].peerDependencies["@vitest/coverage-v8"]' "$D/package-lock.json")"
+check "pair: coverage-v8 peers the new vitest" "5.0.5" \
+  "$(jq -r '.packages["node_modules/@vitest/coverage-v8"].peerDependencies.vitest' "$D/package-lock.json")"
 
 echo
 echo "case 2: the install splits the pair (vitest hoisted, coverage-v8 nested) -> undone, both held with the reason"
@@ -402,6 +424,33 @@ check "audit kept: its change stays" "1.2.8" "$(lockver "$D" node_modules/minimi
 check "audit kept: the pair stays moved" "5.0.5" "$(lockver "$D" node_modules/@vitest/coverage-v8)"
 check "audit kept: not held back" "null" "$(field "$D" '.auditFixHeldBack')"
 lacks "audit kept: no reverted section" "was reverted" "$D.out/body.md"
+
+echo
+echo "case 13: npm ls has no usable output after the install -> the pass is undone, not the run"
+D="$ROOT_WORK/c13"; make_fixture "$D"
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" NPM_LS_EMPTY_AFTER_INSTALL=1 run_script "$D")
+check "unreadable: exit 0" "0" "$rc"
+( cd "$D" && git diff --quiet ) && ok "unreadable: tree clean" || bad "unreadable: tree clean" "$(cd "$D" && git diff --stat)"
+has   "unreadable: node_modules re-synced after the undo" "ci --ignore-scripts" "$D.out/calls.txt"
+check "unreadable: the reason says it could not be checked" "true" \
+  "$(field "$D" '[.heldByRange[].undone | startswith("it could not be checked:")] | all')"
+check "unreadable: report holds both" "2" "$(field "$D" '.heldByRange | length')"
+
+echo
+echo "case 14: npm outdated lists a moving nested copy before the root copy -> the root copy is planned, the pair still moves"
+D="$ROOT_WORK/c14"; make_fixture "$D"
+jq '.packages["controller/node_modules/vitest"] = {version: "5.0.1", dev: true}' "$D/package-lock.json" > "$D/lock.tmp" \
+  && mv "$D/lock.tmp" "$D/package-lock.json" && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam nested-first )
+NESTED_FIRST=$(jq -c --arg d "$D" '.vitest = [
+  {current: "5.0.1", wanted: "5.0.2", latest: "5.0.5", location: "\($d)/controller/node_modules/vitest"},
+  .vitest]' <<< "$(outdated_for "$D")")
+rc=$(NPM_OUTDATED="$NESTED_FIRST" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" run_script "$D")
+check "nested first: exit 0" "0" "$rc"
+has   "nested first: installed together" "install --ignore-scripts vitest@5.0.5 @vitest/coverage-v8@5.0.5" "$D.out/calls.txt"
+check "nested first: root vitest moved" "5.0.5" "$(lockver "$D" node_modules/vitest)"
+check "nested first: reported from the root copy" "5.0.3 5.0.5" "$(field "$D" '.updated[] | select(.name=="vitest") | "\(.from) \(.to)"')"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

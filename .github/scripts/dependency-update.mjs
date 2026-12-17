@@ -163,12 +163,16 @@ function npmOutdated () {
   // `.wanted`/`.current` of its own, so collapse to one entry per name,
   // preferring one that actually moves and is not a workspace link: a link
   // chosen here would get the whole name dropped as a workspace below, hiding
-  // a registry copy of the same name nested in another workspace.
+  // a registry copy of the same name nested in another workspace. Among those,
+  // the root copy (node_modules/<name>) wins whatever order npm lists them in:
+  // it is the copy step 2b works on, so a held hoisted pair must not be hidden
+  // behind a nested copy npm happened to list first.
   const raw = runJson("npm outdated --json");
   return Object.fromEntries(Object.entries(raw).map(([name, info]) => {
     const entries = [].concat(info ?? []);
-    const moving = entries.find((e) => e && e.wanted && e.current && e.wanted !== e.current
+    const movable = entries.filter((e) => e && e.wanted && e.current && e.wanted !== e.current
       && !lockAtStart[outdatedKey(name, e.location)]?.link);
+    const moving = movable.find((e) => outdatedKey(name, e.location) === `node_modules/${name}`) ?? movable[0];
     return [name, moving ?? entries[0] ?? {}];
   }));
 }
@@ -634,37 +638,45 @@ function attemptPass (label, command, { restoreDeclarations = false, verify = nu
   );
   console.log(`${label}: ${command.join(" ")}`);
   let result = runWithOutput(command);
-  // Only after a success: a failed pass is undone below, every file put back
-  // as it was, so there is nothing to splice - and a lockfile npm left behind
-  // mid-failure need not even parse.
-  if (restoreDeclarations && result.status === 0) {
-    for (const file of MANIFEST_PATHS) { writeFileSync(file, before[file]); }
-    const original = lockPackages(before["package-lock.json"]);
-    const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
-    for (const key of Object.keys(lock.packages || {})) {
-      if (!key.includes("node_modules/") && !(key in original)) { delete lock.packages[key]; }
-    }
-    for (const [key, entry] of Object.entries(original)) {
-      if (!key.includes("node_modules/")) { lock.packages[key] = entry; }
-    }
-    const indent = /\n([ \t]+)"/.exec(before["package-lock.json"])?.[1] ?? 2;
-    writeFileSync("package-lock.json", JSON.stringify(lock, null, indent) + "\n");
-    console.log("Re-deriving the lockfile from the restored declarations: npm install --ignore-scripts");
-    result = runWithOutput(["npm", "install", "--ignore-scripts"]);
-  }
   let problem = null;
-  if (result.status !== 0) {
-    problem = `npm exited ${result.status}`;
-  } else {
-    const changed = MANIFEST_PATHS.filter((file) => readFileSync(file, "utf8") !== before[file]);
-    const violations = changed.length > 0 ? [] : newOutOfRangeDirectDeps(directDeps());
-    if (changed.length > 0) { problem = `it modified ${changed.join(", ")}`; }
-    if (violations.length > 0) {
-      problem = `it resolved ${violations.map((v) => `${v.name} to ${v.resolved}, outside the declared ${v.invalid}`).join("; ")}`;
+  // Anything that throws while the result is spliced or judged (a lockfile
+  // that does not parse, an `npm ls` with no usable JSON, `verify`) becomes
+  // the pass's problem, and is undone like a failed npm run: the pass is an
+  // improvement, so it must never take the run down with it.
+  try {
+    // Only after a success: a failed pass is undone below, every file put back
+    // as it was, so there is nothing to splice - and a lockfile npm left behind
+    // mid-failure need not even parse.
+    if (restoreDeclarations && result.status === 0) {
+      for (const file of MANIFEST_PATHS) { writeFileSync(file, before[file]); }
+      const original = lockPackages(before["package-lock.json"]);
+      const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+      for (const key of Object.keys(lock.packages || {})) {
+        if (!key.includes("node_modules/") && !(key in original)) { delete lock.packages[key]; }
+      }
+      for (const [key, entry] of Object.entries(original)) {
+        if (!key.includes("node_modules/")) { lock.packages[key] = entry; }
+      }
+      const indent = /\n([ \t]+)"/.exec(before["package-lock.json"])?.[1] ?? 2;
+      writeFileSync("package-lock.json", JSON.stringify(lock, null, indent) + "\n");
+      console.log("Re-deriving the lockfile from the restored declarations: npm install --ignore-scripts");
+      result = runWithOutput(["npm", "install", "--ignore-scripts"]);
     }
-    if (!problem && verify) {
-      problem = verify(lockPackages(readFileSync("package-lock.json", "utf8")));
+    if (result.status !== 0) {
+      problem = `npm exited ${result.status}`;
+    } else {
+      const changed = MANIFEST_PATHS.filter((file) => readFileSync(file, "utf8") !== before[file]);
+      const violations = changed.length > 0 ? [] : newOutOfRangeDirectDeps(directDeps());
+      if (changed.length > 0) { problem = `it modified ${changed.join(", ")}`; }
+      if (violations.length > 0) {
+        problem = `it resolved ${violations.map((v) => `${v.name} to ${v.resolved}, outside the declared ${v.invalid}`).join("; ")}`;
+      }
+      if (!problem && verify) {
+        problem = verify(lockPackages(readFileSync("package-lock.json", "utf8")));
+      }
     }
+  } catch (error) {
+    problem = `it could not be checked: ${error.message}`;
   }
   lastPassProblem = problem;
   if (!problem) { return true; }

@@ -90,6 +90,13 @@ case "$1" in
       && grep -E '^(install|update|ci|audit fix)' "${NPM_CALLS:-/dev/null}" | tail -n 1 | grep -q '^install'; then
       exit 1
     fi
+    # NPM_LS_ERROR_AFTER_INSTALL=1: the same, but npm prints an error document
+    # and no tree, as a failed `npm ls --json` does.
+    if [ "${NPM_LS_ERROR_AFTER_INSTALL:-}" = 1 ] \
+      && grep -E '^(install|update|ci|audit fix)' "${NPM_CALLS:-/dev/null}" | tail -n 1 | grep -q '^install'; then
+      echo '{"error":{"code":"ELOCKVERIFY","summary":"lockfile and node_modules disagree"}}'
+      exit 1
+    fi
     echo '{"dependencies":{}}' ;;
   update)
     IFS=';' read -ra ups <<< "${NPM_UPDATE_MOVES:-}"
@@ -473,6 +480,18 @@ rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
 check "update split: exit 0" "0" "$rc"
 has   "update split: reported as a split" "node_modules/some-plugin/node_modules/vitest finds @vitest/coverage-v8 5.0.3" "$D.out/stdout.txt"
 check "update split: the pair is held, with the reason" "2" "$(field "$D" '[.heldByRange[] | select(.undone | test("split the packages"))] | length')"
+
+echo
+echo "case 16: npm ls prints only an error after the install -> not read as an empty tree; the pass is undone"
+D="$ROOT_WORK/c16"; make_fixture "$D"
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" NPM_LS_ERROR_AFTER_INSTALL=1 run_script "$D")
+check "ls error: exit 0" "0" "$rc"
+( cd "$D" && git diff --quiet ) && ok "ls error: tree clean" || bad "ls error: tree clean" "$(cd "$D" && git diff --stat)"
+has   "ls error: node_modules re-synced after the undo" "ci --ignore-scripts" "$D.out/calls.txt"
+check "ls error: the reason names the missing tree" "true" \
+  "$(field "$D" '[.heldByRange[].undone | startswith("it could not be checked: npm ls produced no dependency tree")] | all')"
+check "ls error: report holds both" "2" "$(field "$D" '.heldByRange | length')"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

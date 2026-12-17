@@ -4,7 +4,11 @@
 # Adapted from fs-eng/perfqa-update's actions/update/publish.sh for pewpew.
 #
 # Decision table:
-#   HAS_UPDATES != true, MAJORS_COUNT = 0  -> nothing to do, exit 0
+#   HAS_UPDATES != true, MAJORS_COUNT = 0  -> nothing to do, exit 0 - unless
+#                                             something was held back (below)
+#   HAS_UPDATES != true, anything held     -> no PR either; the body, with its
+#                                             "Held back" tables, goes to the
+#                                             step summary so they are not lost
 #   HAS_UPDATES != true, MAJORS_COUNT > 0  -> no lockfile changed, so there is
 #                                             no diff to open a PR from; the
 #                                             majors are listed in the step
@@ -40,10 +44,22 @@ RUN_URL=""
 [ -z "${GITHUB_RUN_ID:-}" ] || RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
 if [ "${HAS_UPDATES:-false}" != "true" ]; then
+  # Everything planned can be held back (a pin that could not be moved, or
+  # npm audit fix reverted) with no lockfile change at all. There is no diff
+  # to open a PR from, but the tables saying what was held and why belong
+  # where someone will see them, not only in the raw log.
+  HELD=false
+  if [ -n "${PR_BODY_FILE:-}" ] && [ -s "$PR_BODY_FILE" ] && grep -q '^#### Held back' "$PR_BODY_FILE"; then HELD=true; fi
   if [ "$MAJORS_COUNT" -gt 0 ]; then
     summary "No in-range updates or audit fixes this month, so no lockfile changed and there is no diff to open a pull request from. **${MAJORS_COUNT} out-of-range version(s) are waiting for the repair agent** but it can only work on an open PR; see the run log for the list. This is a known gap: dispatch the agent by hand at a PR if one is wanted this month."
+  elif [ "$HELD" = true ]; then
+    summary "No lockfile changed this month, so there is no pull request - but some updates were held back. What held them, and why:"
   else
     summary "No in-range updates, audit fixes or out-of-range versions this month - nothing to do."
+  fi
+  if [ "$HELD" = true ]; then
+    summary ""
+    summary "$(cat "$PR_BODY_FILE")"
   fi
   out pr_number ""; out pr_url ""; out branch ""; out repair_dispatched "false"
   exit 0

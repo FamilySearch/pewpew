@@ -237,8 +237,16 @@ function assertManifestUnchanged (step) {
 // Depth 1, not 0: a workspace's own direct dependencies are its children here.
 // At depth 0 npm flags only the hoisted copies, so a workspace's nested copy
 // (controller/node_modules/x) could leave its range unseen.
+// A failed `npm ls` can still print JSON - an `error` object and no tree. That
+// is not an empty tree: treating it as one would let a pass whose ranges were
+// never checked stand. A tree that comes with problems (ELSPROBLEMS) still has
+// `dependencies`, and is checked as usual. Same rule as the audit report below.
 function directDeps () {
-  return runJson("npm ls --json --depth=1 --long=false").dependencies || {};
+  const tree = runJson("npm ls --json --depth=1 --long=false");
+  if (tree.error && !tree.dependencies) {
+    throw new Error(`npm ls produced no dependency tree: ${JSON.stringify(tree.error).slice(0, 500)}. Nothing was committed.`);
+  }
+  return tree.dependencies || {};
 }
 
 // Direct dependencies whose resolved version no longer satisfies the declared

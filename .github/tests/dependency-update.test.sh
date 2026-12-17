@@ -52,7 +52,9 @@ STUB_DIR="$ROOT_WORK/bin"; mkdir -p "$STUB_DIR"
 #                      entries (copied from the root copy of the same name when
 #                      new), as its own re-resolution of the tree would
 #   NPM_CALLS          file every invocation is appended to
-# `npm update`, `npm ci` and a bare `npm install` change
+#   NPM_UPDATE_MOVES   lockkey=ver;... - `npm update` sets those lockfile entries
+#                      (added when new), the way it can re-place other copies
+# `npm ci` and a bare `npm install` change
 # nothing: npm update cannot move an exact pin, and the script itself puts the
 # files back before it runs npm ci.
 cat > "$STUB_DIR/npm" <<'NPMSTUB'
@@ -89,7 +91,15 @@ case "$1" in
       exit 1
     fi
     echo '{"dependencies":{}}' ;;
-  update|ci) exit 0 ;;
+  update)
+    IFS=';' read -ra ups <<< "${NPM_UPDATE_MOVES:-}"
+    for m in ${ups[@]+"${ups[@]}"}; do
+      [ -n "$m" ] || continue
+      key="${m%=*}"; ver="${m##*=}"
+      jq_in_place package-lock.json '.packages[$k] = ((.packages[$k] // {dev: true}) + {version: $v})' --arg k "$key" --arg v "$ver"
+    done
+    exit 0 ;;
+  ci) exit 0 ;;
   view)
     spec="$2"
     views="${NPM_VIEW_VERSIONS:-}"; [ -n "$views" ] || views='{}'
@@ -451,6 +461,18 @@ check "nested first: exit 0" "0" "$rc"
 has   "nested first: installed together" "install --ignore-scripts vitest@5.0.5 @vitest/coverage-v8@5.0.5" "$D.out/calls.txt"
 check "nested first: root vitest moved" "5.0.5" "$(lockver "$D" node_modules/vitest)"
 check "nested first: reported from the root copy" "5.0.3 5.0.5" "$(field "$D" '.updated[] | select(.name=="vitest") | "\(.from) \(.to)"')"
+
+echo
+echo "case 15: npm update itself nests a wanted-version copy beside an old partner -> judged as this run's split, not excused"
+D="$ROOT_WORK/c15"; make_fixture "$D"
+jq '.packages["node_modules/some-plugin"] = {version: "1.0.0", dev: true}' "$D/package-lock.json" > "$D/lock.tmp" \
+  && mv "$D/lock.tmp" "$D/package-lock.json" && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam plugin )
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" \
+     NPM_UPDATE_MOVES="node_modules/some-plugin/node_modules/vitest=5.0.5;node_modules/some-plugin/node_modules/@vitest/coverage-v8=5.0.3" run_script "$D")
+check "update split: exit 0" "0" "$rc"
+has   "update split: reported as a split" "node_modules/some-plugin/node_modules/vitest finds @vitest/coverage-v8 5.0.3" "$D.out/stdout.txt"
+check "update split: the pair is held, with the reason" "2" "$(field "$D" '[.heldByRange[] | select(.undone | test("split the packages"))] | length')"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

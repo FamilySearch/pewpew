@@ -702,7 +702,7 @@ function attemptPass (label, command, { restoreDeclarations = false, verify = nu
 // @vitest/coverage-v8. An older copy of a member that some other
 // package still needs is left alone: it is not what this pass installed.
 // Neither is a copy at the wanted version whose lookup is just what it was in
-// `baseline` (the lockfile before any of these passes): the same copy finding
+// `baseline` (the lockfile as `npm ci` left it, before `npm update`): the same copy finding
 // the same partner copy at the same version was there before, so a mismatch in
 // it is not this run's doing, and undoing the pass every month would not fix
 // it. Returns what is wrong, or null.
@@ -818,7 +818,10 @@ if (!DRY_RUN && heldByRange.length > 0) {
   }
   // Every pass re-resolves the whole tree, so each one also re-checks the
   // pairs that stood before it: a later group's install may not split them.
-  const baseline = lockPackages(readFileSync("package-lock.json", "utf8"));
+  // Judged against the lockfile from before `npm update`, not the current one,
+  // so a split that the update or the retry above created is this run's doing
+  // too, and is not excused as one that was already there.
+  const baseline = lockPackages(lockBeforeUpdate);
   pairBaseline = baseline;
   const stood = pairsStood;
   for (const group of groups.filter((g) => g.length > 1)) {

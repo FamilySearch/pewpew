@@ -727,6 +727,10 @@ const indirectMoved = [];
 // Held name -> why the pass that installed it with its pinning partner was
 // undone, so the PR body says the pair was tried, not only who pins it.
 const undoneTogether = new Map();
+// The pairs whose pass stood, and the lockfile they were judged against:
+// `npm audit fix` re-resolves the whole tree too, so step 3 checks them again.
+const pairsStood = [];
+let pairBaseline = null;
 if (!DRY_RUN && heldByRange.length > 0) {
   const lockHeld = lockPackages(readFileSync("package-lock.json", "utf8"));
   const planned = new Set(updatable.map(([name]) => name));
@@ -803,7 +807,8 @@ if (!DRY_RUN && heldByRange.length > 0) {
   // Every pass re-resolves the whole tree, so each one also re-checks the
   // pairs that stood before it: a later group's install may not split them.
   const baseline = lockPackages(readFileSync("package-lock.json", "utf8"));
-  const stood = [];
+  pairBaseline = baseline;
+  const stood = pairsStood;
   for (const group of groups.filter((g) => g.length > 1)) {
     const pair = group.map(({ name, wanted }) => ({ name, wanted }));
     attemptPass("Moving the packages that pin each other together",
@@ -868,13 +873,20 @@ if (!DRY_RUN) {
   }
   const changedManifests = MANIFEST_PATHS.filter((file) => readFileSync(file, "utf8") !== beforeAuditFix[file]);
   const violations = newOutOfRangeDirectDeps(directDeps());
-  if (changedManifests.length > 0 || violations.length > 0) {
+  // The pairs 2b moved together must still find each other: audit fix
+  // re-places what it re-resolves, inside the declared ranges, which the
+  // range check above cannot see (PERF-4830).
+  const afterAuditFix = pairsStood.length > 0 ? lockPackages(readFileSync("package-lock.json", "utf8")) : null;
+  const splits = pairsStood.map((pair) => splitPair(afterAuditFix, pair, pairBaseline)).filter(Boolean);
+  if (changedManifests.length > 0 || violations.length > 0 || splits.length > 0) {
     for (const [file, contents] of Object.entries(beforeAuditFix)) { writeFileSync(file, contents); }
     run("npm ci --ignore-scripts");
-    auditFixHeldBack = { manifestChanged: changedManifests.length > 0, changedManifests, violations };
-    console.log("npm audit fix reverted: it went outside what the declared ranges allow.");
+    auditFixHeldBack = { manifestChanged: changedManifests.length > 0, changedManifests, violations, splits };
+    console.log(`npm audit fix reverted: ${splits.length > 0 && changedManifests.length === 0 && violations.length === 0
+      ? "it split packages that pin each other" : "it went outside what the declared ranges allow"}.`);
     for (const file of changedManifests) { console.log(`  - it modified ${file}`); }
     for (const { name, resolved, invalid } of violations) { console.log(`  - ${name}: resolved ${resolved}, but package.json declares ${invalid}`); }
+    for (const split of splits) { console.log(`  - ${split}`); }
   }
   assertManifestUnchanged("npm audit fix");
 } else {
@@ -1002,11 +1014,13 @@ ${markdownTable(["Package", "Stays at", "Its range allows", "Type", "Held by"], 
 if (auditFixHeldBack) {
   const reasons = [
     ...(auditFixHeldBack.changedManifests || []).map((file) => `it modified \`${file}\``),
-    ...auditFixHeldBack.violations.map(({ name, resolved, invalid }) => `it resolved \`${name}\` to ${resolved}, but \`package.json\` declares ${invalid}`)
+    ...auditFixHeldBack.violations.map(({ name, resolved, invalid }) => `it resolved \`${name}\` to ${resolved}, but \`package.json\` declares ${invalid}`),
+    ...(auditFixHeldBack.splits || [])
   ];
   sections.push(`#### Held back - \`npm audit fix\` was reverted
 
-\`npm audit fix\` found a remediation but could not apply it within the declared ranges, so it was reverted in full:
+\`npm audit fix\` found a remediation but could not apply it within the declared ranges${(auditFixHeldBack.splits || []).length > 0
+    ? ", or without splitting packages moved together above," : ""} so it was reverted in full:
 
 ${reasons.map((reason) => `- ${reason}`).join("\n")}
 

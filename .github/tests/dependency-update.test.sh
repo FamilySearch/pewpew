@@ -48,8 +48,11 @@ STUB_DIR="$ROOT_WORK/bin"; mkdir -p "$STUB_DIR"
 #                      <trigger>, it also sets that lockfile entry (copied from
 #                      the root copy of the same name when new) to <ver>: npm
 #                      re-resolving the whole tree, moving what it was not asked to
+#   NPM_AUDIT_FIX_MOVES  lockkey=ver;... - `npm audit fix` sets those lockfile
+#                      entries (copied from the root copy of the same name when
+#                      new), as its own re-resolution of the tree would
 #   NPM_CALLS          file every invocation is appended to
-# `npm update`, `npm audit fix`, `npm ci` and a bare `npm install` change
+# `npm update`, `npm ci` and a bare `npm install` change
 # nothing: npm update cannot move an exact pin, and the script itself puts the
 # files back before it runs npm ci.
 cat > "$STUB_DIR/npm" <<'NPMSTUB'
@@ -67,7 +70,16 @@ case "$1" in
   outdated) out="${NPM_OUTDATED:-}"; [ -n "$out" ] || out='{}'
     printf '%s\n' "$out"; [ "$out" = '{}' ] || exit 1 ;;
   audit)
-    if [ "${2:-}" = fix ]; then exit 0; fi
+    if [ "${2:-}" = fix ]; then
+      IFS=';' read -ra fixes <<< "${NPM_AUDIT_FIX_MOVES:-}"
+      for m in ${fixes[@]+"${fixes[@]}"}; do
+        [ -n "$m" ] || continue
+        key="${m%=*}"; ver="${m##*=}"
+        jq_in_place package-lock.json '.packages[$k] = ((.packages[$k] // .packages["node_modules/" + ($k | sub(".*node_modules/"; ""))]) + {version: $v})' \
+          --arg k "$key" --arg v "$ver"
+      done
+      exit 0
+    fi
     echo '{"metadata":{"vulnerabilities":{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}}}' ;;
   ls) echo '{"dependencies":{}}' ;;
   update|ci) exit 0 ;;
@@ -358,6 +370,38 @@ check "lone: exit 0" "0" "$rc"
 lacks "lone: no npm install" "install " "$D.out/calls.txt"
 has   "lone: the log names it and its partner" "::warning::vitest pins each other with @vitest/coverage-v8" "$D.out/stdout.txt"
 check "lone: both held" "2" "$(field "$D" '.heldByRange | length')"
+
+echo
+echo "case 11: npm audit fix splits a pair that was moved together -> audit fix reverted, the pair kept"
+D="$ROOT_WORK/c11"; make_fixture "$D"
+jq '.packages["node_modules/minimist"] = {version: "1.2.5", dev: true}' "$D/package-lock.json" > "$D/lock.tmp" \
+  && mv "$D/lock.tmp" "$D/package-lock.json" && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam minimist )
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" \
+     NPM_AUDIT_FIX_MOVES="node_modules/minimist=1.2.8;controller/node_modules/@vitest/coverage-v8=5.0.5;node_modules/@vitest/coverage-v8=5.0.3" run_script "$D")
+check "audit re-split: exit 0" "0" "$rc"
+check "audit re-split: vitest kept" "5.0.5" "$(lockver "$D" node_modules/vitest)"
+check "audit re-split: coverage-v8 kept at the root" "5.0.5" "$(lockver "$D" node_modules/@vitest/coverage-v8)"
+check "audit re-split: no nested coverage-v8 shipped" "absent" "$(lockver "$D" controller/node_modules/@vitest/coverage-v8)"
+check "audit re-split: the rest of audit fix went too" "1.2.5" "$(lockver "$D" node_modules/minimist)"
+check "audit re-split: the report says why" "1" "$(field "$D" '.auditFixHeldBack.splits | length')"
+has   "audit re-split: the log says why" "npm audit fix reverted: it split packages that pin each other." "$D.out/stdout.txt"
+has   "audit re-split: the PR body says so" "or without splitting packages moved together above, so it was reverted in full:" "$D.out/body.md"
+has   "audit re-split: the PR body names the split" "- it split the packages that pin each other: node_modules/@vitest/coverage-v8 is 5.0.3, not 5.0.5" "$D.out/body.md"
+check "audit re-split: both still reported as updates" "2" "$(field "$D" '.updated | length')"
+
+echo
+echo "case 12: npm audit fix leaves the pair alone -> its changes are kept"
+D="$ROOT_WORK/c12"; make_fixture "$D"
+jq '.packages["node_modules/minimist"] = {version: "1.2.5", dev: true}' "$D/package-lock.json" > "$D/lock.tmp" \
+  && mv "$D/lock.tmp" "$D/package-lock.json" && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam minimist )
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" NPM_AUDIT_FIX_MOVES="node_modules/minimist=1.2.8" run_script "$D")
+check "audit kept: exit 0" "0" "$rc"
+check "audit kept: its change stays" "1.2.8" "$(lockver "$D" node_modules/minimist)"
+check "audit kept: the pair stays moved" "5.0.5" "$(lockver "$D" node_modules/@vitest/coverage-v8)"
+check "audit kept: not held back" "null" "$(field "$D" '.auditFixHeldBack')"
+lacks "audit kept: no reverted section" "was reverted" "$D.out/body.md"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

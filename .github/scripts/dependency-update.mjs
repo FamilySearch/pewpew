@@ -625,6 +625,8 @@ function declaredDirectly (packages, name) {
 // `verify`, given the resulting lockfile's packages, returns what is wrong
 // with the result (undo the pass) or null - asked only once npm succeeded and
 // the range contract held.
+// `lastPassProblem` is that reason (or npm's exit, or the contract broken)
+// for the pass just run, null when it stood.
 let lastPassProblem = null;
 function attemptPass (label, command, { restoreDeclarations = false, verify = null } = {}) {
   const before = Object.fromEntries(
@@ -687,8 +689,12 @@ function attemptPass (label, command, { restoreDeclarations = false, verify = nu
 // controller/node_modules, and the root vitest found only the old root
 // @vitest/coverage-v8. An older copy of a member that some other
 // package still needs is left alone: it is not what this pass installed.
-// Returns what is wrong, or null.
-function splitPair (packages, pair) {
+// Neither is a copy at the wanted version whose lookup is just what it was in
+// `baseline` (the lockfile before any of these passes): the same copy finding
+// the same partner copy at the same version was there before, so a mismatch in
+// it is not this run's doing, and undoing the pass every month would not fix
+// it. Returns what is wrong, or null.
+function splitPair (packages, pair, baseline) {
   const problems = [];
   for (const { name, wanted } of pair) {
     const rootVersion = packages[`node_modules/${name}`]?.version;
@@ -701,6 +707,10 @@ function splitPair (packages, pair) {
       if (version !== wanted) { continue; }
       for (const partner of pair.filter((p) => p.name !== name)) {
         const found = resolveKey(packages, key, partner.name);
+        const foundBefore = resolveKey(baseline, key, partner.name);
+        const unchanged = baseline[key]?.version === version && found === foundBefore
+          && (!found || baseline[found]?.version === packages[found].version);
+        if (unchanged) { continue; }
         if (!found || packages[found].version !== partner.wanted) {
           problems.push(`${key} finds ${partner.name} ${found ? `${packages[found].version} at ${found}` : "nowhere"},`
             + ` not ${partner.wanted}`);
@@ -782,13 +792,30 @@ if (!DRY_RUN && heldByRange.length > 0) {
     }
     groups.push(group);
   }
+  // A group of one is a package whose partner left `together` - moved by the
+  // retry above, an alias, or a wanted version npm cannot be handed. Installing
+  // it alone cannot free a pin that runs both ways, so it is not tried; it
+  // stays held, and the log says why.
+  for (const [lone] of groups.filter((g) => g.length === 1)) {
+    console.log(`::warning::${lone.name} pins each other with ${[...pinEachOther.get(lone.name)].join(", ")},`
+      + " which cannot be installed with it (moved already, an alias, or an unusable version), so it is not moved on its own.");
+  }
+  // Every pass re-resolves the whole tree, so each one also re-checks the
+  // pairs that stood before it: a later group's install may not split them.
+  const baseline = lockPackages(readFileSync("package-lock.json", "utf8"));
+  const stood = [];
   for (const group of groups.filter((g) => g.length > 1)) {
     const pair = group.map(({ name, wanted }) => ({ name, wanted }));
     attemptPass("Moving the packages that pin each other together",
       ["npm", "install", "--ignore-scripts", ...group.map((h) => `${h.name}@${h.wanted}`)],
-      { restoreDeclarations: true, verify: (packages) => splitPair(packages, pair) });
+      {
+        restoreDeclarations: true,
+        verify: (packages) => [pair, ...stood].map((p) => splitPair(packages, p, baseline)).find(Boolean) ?? null
+      });
     if (lastPassProblem) {
       for (const { name } of pair) { undoneTogether.set(name, lastPassProblem); }
+    } else {
+      stood.push(pair);
     }
   }
   if (groups.length > 0) {
@@ -968,8 +995,8 @@ if (heldByRange.length > 0) {
 \`npm outdated\` said these could move within the declared ranges, but another package's own range or peer requirement (an exact pin, a \`~\` range) holds them back - the one named under "Held by". Pins this run could move - an indirect dependency's, or packages pinning each other - were moved above; these could not. "Stays at" is what this PR ships. They get there once that dependent allows it - usually its own next release. A row whose "Held by" also says the move together was undone pins each other with its partner, and installing both at once did not produce a usable tree, for the reason given.
 
 ${markdownTable(["Package", "Stays at", "Its range allows", "Type", "Held by"], heldByRange.map((h) => [`\`${h.name}\``, h.current, h.wanted, h.type,
-    [(h.blockedBy ?? []).map((b) => `\`${b.name}\` (\`${b.range}\`${b.unverified ? ", unverified" : ""})`).join(", ") || "-",
-      ...(h.undone ? [`moving them together was undone: ${h.undone}`] : [])].join("; ")]))}`);
+    [(h.blockedBy ?? []).map((b) => `\`${b.name}\` (\`${b.range}\`${b.unverified ? ", unverified" : ""})`).join(", "),
+      ...(h.undone ? [`moving them together was undone: ${h.undone}`] : [])].filter(Boolean).join("; ") || "-"]))}`);
 }
 
 if (auditFixHeldBack) {

@@ -44,6 +44,10 @@ STUB_DIR="$ROOT_WORK/bin"; mkdir -p "$STUB_DIR"
 #                      (what `npm install -w controller` did in #438)
 #   NPM_INSTALL_FAIL   1 - `npm install <names>` exits 1 after its changes
 #   NPM_INSTALL_FAIL_FOR  name - ... only when that name is among those installed
+#   NPM_INSTALL_DISTURB   trigger=lockkey=ver;... - when `npm install` names
+#                      <trigger>, it also sets that lockfile entry (copied from
+#                      the root copy of the same name when new) to <ver>: npm
+#                      re-resolving the whole tree, moving what it was not asked to
 #   NPM_CALLS          file every invocation is appended to
 # `npm update`, `npm audit fix`, `npm ci` and a bare `npm install` change
 # nothing: npm update cannot move an exact pin, and the script itself puts the
@@ -94,6 +98,14 @@ case "$1" in
       fi
       jq_in_place package.json '.dependencies[$n] = "^" + $v' --arg n "$name" --arg v "$ver"
       jq_in_place package-lock.json '.packages[""].dependencies[$n] = "^" + $v' --arg n "$name" --arg v "$ver"
+    done
+    IFS=';' read -ra disturbs <<< "${NPM_INSTALL_DISTURB:-}"
+    for m in ${disturbs[@]+"${disturbs[@]}"}; do
+      [ -n "$m" ] || continue
+      trigger="${m%%=*}"; rest="${m#*=}"; key="${rest%=*}"; ver="${rest##*=}"
+      printf '%s\n' "${named[@]}" | grep -q -- "^${trigger}@" || continue
+      jq_in_place package-lock.json '.packages[$k] = ((.packages[$k] // .packages["node_modules/" + ($k | sub(".*node_modules/"; ""))]) + {version: $v})' \
+        --arg k "$key" --arg v "$ver"
     done
     [ "${NPM_INSTALL_FAIL:-}" != 1 ] || { echo "npm error code ERESOLVE" >&2; exit 1; }
     if [ -n "${NPM_INSTALL_FAIL_FOR:-}" ] && printf '%s\n' "${named[@]}" | grep -q -- "^${NPM_INSTALL_FAIL_FOR}@"; then
@@ -293,6 +305,59 @@ check "two pairs: vitest moved despite the other pair failing" "5.0.5" "$(lockve
 check "two pairs: coverage-v8 moved too" "5.0.5" "$(lockver "$D" node_modules/@vitest/coverage-v8)"
 check "two pairs: foo/bar held, with the reason" "bar:npm exited 1,foo:npm exited 1" \
   "$(field "$D" '[.heldByRange[] | "\(.name):\(.undone)"] | sort | join(",")')"
+
+echo
+echo "case 8: a later pair's install splits a pair that already stood -> the later pass is undone, the earlier pair kept"
+D="$ROOT_WORK/c8"; make_fixture "$D"
+jq '.packages.controller.devDependencies += {foo: "^1.0.0", bar: "^1.0.0"}
+    | .packages["node_modules/foo"] = {version: "1.0.0", dev: true, peerDependencies: {bar: "1.0.0"}}
+    | .packages["node_modules/bar"] = {version: "1.0.0", dev: true, peerDependencies: {foo: "1.0.0"}}' \
+  "$D/package-lock.json" > "$D/lock.tmp" && mv "$D/lock.tmp" "$D/package-lock.json"
+jq '.devDependencies += {foo: "^1.0.0", bar: "^1.0.0"}' "$D/controller/package.json" > "$D/pkg.tmp" \
+  && mv "$D/pkg.tmp" "$D/controller/package.json" \
+  && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam two-pairs )
+TWO_OUTDATED=$(jq -c --arg d "$D" '. + {
+  foo: {current: "1.0.0", wanted: "1.0.1", latest: "1.0.1", location: "\($d)/node_modules/foo"},
+  bar: {current: "1.0.0", wanted: "1.0.1", latest: "1.0.1", location: "\($d)/node_modules/bar"}}' <<< "$(outdated_for "$D")")
+rc=$(NPM_OUTDATED="$TWO_OUTDATED" NPM_VIEW_VERSIONS="$TWO_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5;foo=1.0.1;bar=1.0.1" \
+     NPM_INSTALL_DISTURB="foo=controller/node_modules/@vitest/coverage-v8=5.0.5;foo=node_modules/@vitest/coverage-v8=5.0.3" run_script "$D")
+check "re-split: exit 0" "0" "$rc"
+check "re-split: vitest kept from the pass that stood" "5.0.5" "$(lockver "$D" node_modules/vitest)"
+check "re-split: coverage-v8 kept at the root" "5.0.5" "$(lockver "$D" node_modules/@vitest/coverage-v8)"
+check "re-split: no nested coverage-v8 shipped" "absent" "$(lockver "$D" controller/node_modules/@vitest/coverage-v8)"
+check "re-split: foo/bar held, naming the pair they split" "bar,foo" \
+  "$(field "$D" '[.heldByRange[] | select(.undone | test("node_modules/@vitest/coverage-v8 is 5.0.3")) | .name] | sort | join(",")')"
+check "re-split: the vitest pair is not held" "0" "$(field "$D" '[.heldByRange[] | select(.name | test("vitest"))] | length')"
+
+echo
+echo "case 9: a nested copy at the wanted version already beside an old partner -> not this run's split, the pair moves"
+D="$ROOT_WORK/c9"; make_fixture "$D"
+jq '.packages["node_modules/some-plugin"] = {version: "1.0.0", dev: true, dependencies: {vitest: "5.0.5", "@vitest/coverage-v8": "5.0.3"}}
+    | .packages["node_modules/some-plugin/node_modules/vitest"] = {version: "5.0.5", dev: true}
+    | .packages["node_modules/some-plugin/node_modules/@vitest/coverage-v8"] = {version: "5.0.3", dev: true}' \
+  "$D/package-lock.json" > "$D/lock.tmp" && mv "$D/lock.tmp" "$D/package-lock.json" \
+  && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam pre-existing )
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" run_script "$D")
+check "pre-existing: exit 0" "0" "$rc"
+check "pre-existing: vitest moved" "5.0.5" "$(lockver "$D" node_modules/vitest)"
+check "pre-existing: coverage-v8 moved" "5.0.5" "$(lockver "$D" node_modules/@vitest/coverage-v8)"
+lacks "pre-existing: not reported as a split" "it split the packages that pin each other" "$D.out/stdout.txt"
+check "pre-existing: nothing held" "0" "$(field "$D" '.heldByRange | length')"
+
+echo
+echo "case 10: a member whose partner cannot be installed with it (an alias) -> not installed alone, and the log says so"
+D="$ROOT_WORK/c10"; make_fixture "$D"
+jq '.packages["node_modules/@vitest/coverage-v8"].name = "real-coverage"' "$D/package-lock.json" > "$D/lock.tmp" \
+  && mv "$D/lock.tmp" "$D/package-lock.json" && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam alias )
+ALIAS_VIEW=$(jq -c '. + {"real-coverage@5.0.3":"5.0.3","real-coverage@^5.0.0":["5.0.3","5.0.4","5.0.5"]}' <<< "$PAIR_VIEW")
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$ALIAS_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" run_script "$D")
+check "lone: exit 0" "0" "$rc"
+lacks "lone: no npm install" "install " "$D.out/calls.txt"
+has   "lone: the log names it and its partner" "::warning::vitest pins each other with @vitest/coverage-v8" "$D.out/stdout.txt"
+check "lone: both held" "2" "$(field "$D" '.heldByRange | length')"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

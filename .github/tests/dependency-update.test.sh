@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# Tests for .github/scripts/dependency-update.mjs: packages that pin each other
+# (PERF-4830). Modelled on fs-eng/perfqa-update's
+# .github/tests/dependency-update.test.sh.
+#
+# Runs the real script in a throwaway git repo shaped like this one - a root
+# npm workspace whose `controller` member declares the packages - stubbing only
+# `npm`, so the range and manifest guards, the lockfile splicing, the placement
+# check and the report/PR-body output run against real files. The stub is
+# driven by env vars and records every call, so tests can assert on what was
+# and was not run.
+#
+#   bash .github/tests/dependency-update.test.sh
+#
+# Requires: bash, node, git, jq. No framework and no node_modules.
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+SCRIPT="$REPO_ROOT/.github/scripts/dependency-update.mjs"
+PASS=0; FAIL=0
+
+ok()   { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
+bad()  { FAIL=$((FAIL+1)); printf '  FAIL %s\n' "$1"; [ $# -lt 2 ] || printf '       %s\n' "$2"; }
+check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$2', got '$3'"; fi; }
+has()  { if grep -qF -- "$2" "$3" 2>/dev/null; then ok "$1"; else bad "$1" "'$2' not found in $3"; fi; }
+lacks(){ if grep -qF -- "$2" "$3" 2>/dev/null; then bad "$1" "'$2' unexpectedly found in $3"; else ok "$1"; fi; }
+
+node --check "$SCRIPT" 2>/dev/null && ok "dependency-update.mjs parses" || bad "dependency-update.mjs parses"
+
+ROOT_WORK="$(mktemp -d)"; trap 'rm -rf "$ROOT_WORK"' EXIT
+STUB_DIR="$ROOT_WORK/bin"; mkdir -p "$STUB_DIR"
+
+# --- fake npm ----------------------------------------------------------------
+#   NPM_OUTDATED       JSON for `npm outdated --json` (default {})
+#   NPM_VIEW_VERSIONS  JSON object {"name@range": "ver" | ["ver", ...]} for
+#                      `npm view <name@range> version --json`; a spec not in it
+#                      gets npm's E404 "No match found for version"
+#   NPM_INSTALL_MOVES  name=ver;... applied by `npm install <name@ver>...` at
+#                      the root, which, as npm does, also records each named
+#                      package in the root package.json and the lockfile's
+#                      root entry as ^<ver> dependencies
+#   NPM_INSTALL_SPLIT  name - ... except that package is installed nested in
+#                      controller/node_modules, its root copy left where it was
+#                      (what `npm install -w controller` did in #438)
+#   NPM_INSTALL_FAIL   1 - `npm install <names>` exits 1 after its changes
+#   NPM_CALLS          file every invocation is appended to
+# `npm update`, `npm audit fix`, `npm ci` and a bare `npm install` change
+# nothing: npm update cannot move an exact pin, and the script itself puts the
+# files back before it runs npm ci.
+cat > "$STUB_DIR/npm" <<'NPMSTUB'
+#!/usr/bin/env bash
+set -uo pipefail
+echo "$*" >> "${NPM_CALLS:-/dev/null}"
+
+jq_in_place() { # jq_in_place <file> <filter> [jq args...]
+  local file="$1" filter="$2" tmp; shift 2
+  tmp=$(mktemp)
+  jq "$@" "$filter" "$file" > "$tmp" && mv "$tmp" "$file"
+}
+
+case "$1" in
+  outdated) out="${NPM_OUTDATED:-}"; [ -n "$out" ] || out='{}'
+    printf '%s\n' "$out"; [ "$out" = '{}' ] || exit 1 ;;
+  audit)
+    if [ "${2:-}" = fix ]; then exit 0; fi
+    echo '{"metadata":{"vulnerabilities":{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}}}' ;;
+  ls) echo '{"dependencies":{}}' ;;
+  update|ci) exit 0 ;;
+  view)
+    spec="$2"
+    views="${NPM_VIEW_VERSIONS:-}"; [ -n "$views" ] || views='{}'
+    answer=$(jq -c --arg s "$spec" '.[$s] // empty' <<< "$views")
+    if [ -n "$answer" ]; then echo "$answer"; exit 0; fi
+    printf '{"error":{"code":"E404","summary":"No match found for version %s","detail":""}}\n' "${spec##*@}"
+    exit 1 ;;
+  install)
+    shift
+    named=()
+    for a in "$@"; do case "$a" in -*) ;; *) named+=("$a") ;; esac; done
+    [ "${#named[@]}" -gt 0 ] || exit 0
+    IFS=';' read -ra moves <<< "${NPM_INSTALL_MOVES:-}"
+    for m in ${moves[@]+"${moves[@]}"}; do
+      [ -n "$m" ] || continue
+      name="${m%%=*}"; ver="${m#*=}"
+      if [ "$name" = "${NPM_INSTALL_SPLIT:-}" ]; then
+        jq_in_place package-lock.json '.packages["controller/node_modules/" + $n] = (.packages["node_modules/" + $n] + {version: $v})' \
+          --arg n "$name" --arg v "$ver"
+      else
+        jq_in_place package-lock.json 'if .packages["node_modules/" + $n] then .packages["node_modules/" + $n].version = $v else . end' \
+          --arg n "$name" --arg v "$ver"
+      fi
+      jq_in_place package.json '.dependencies[$n] = "^" + $v' --arg n "$name" --arg v "$ver"
+      jq_in_place package-lock.json '.packages[""].dependencies[$n] = "^" + $v' --arg n "$name" --arg v "$ver"
+    done
+    [ "${NPM_INSTALL_FAIL:-}" != 1 ] || { echo "npm error code ERESOLVE" >&2; exit 1; } ;;
+  *) echo "npm stub: unhandled: $*" >&2; exit 99 ;;
+esac
+NPMSTUB
+chmod +x "$STUB_DIR/npm"
+
+# --- fixture -----------------------------------------------------------------
+# The root workspace with one member, `controller`, declaring vitest and
+# @vitest/coverage-v8 ^5.0.0; both installed (hoisted) at 5.0.3, each
+# exact-peering the other - pewpew as #438 found it.
+make_fixture() { # make_fixture <dir>
+  local d="$1"
+  mkdir -p "$d/.github" "$d/controller"
+  cat > "$d/.github/dependency-update.json" <<'JSON'
+{ "projects": [ { "path": ".", "validate": "true" } ] }
+JSON
+  cat > "$d/package.json" <<'JSON'
+{
+  "name": "fixture",
+  "private": true,
+  "workspaces": ["./controller"]
+}
+JSON
+  cat > "$d/controller/package.json" <<'JSON'
+{
+  "name": "@fs/ppaas-controller",
+  "version": "1.0.0",
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.0.0",
+    "vitest": "^5.0.0"
+  }
+}
+JSON
+  jq -n '{
+    name: "fixture", lockfileVersion: 3, requires: true,
+    packages: {
+      "": {name: "fixture", workspaces: ["./controller"]},
+      "controller": {name: "@fs/ppaas-controller", version: "1.0.0",
+                     devDependencies: {"@vitest/coverage-v8": "^5.0.0", vitest: "^5.0.0"}},
+      "node_modules/@fs/ppaas-controller": {resolved: "controller", link: true},
+      "node_modules/vitest": {version: "5.0.3", dev: true,
+                              peerDependencies: {"@vitest/coverage-v8": "5.0.3"},
+                              peerDependenciesMeta: {"@vitest/coverage-v8": {optional: true}}},
+      "node_modules/@vitest/coverage-v8": {version: "5.0.3", dev: true,
+                                           peerDependencies: {vitest: "5.0.3"}}
+    }
+  }' > "$d/package-lock.json"
+  ( cd "$d" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm fixture )
+}
+
+# run_script <dir> [--dry-run] -> prints the exit code; output in <dir>.out/
+run_script() {
+  local d="$1"; shift
+  mkdir -p "$d.out"
+  ( cd "$d" && PATH="$STUB_DIR:$PATH" NPM_CALLS="$d.out/calls.txt" \
+      PR_BODY_FILE="$d.out/body.md" REPORT_FILE="$d.out/report.json" \
+      node "$SCRIPT" --project . "$@" > "$d.out/stdout.txt" 2> "$d.out/stderr.txt" )
+  echo $?
+}
+lockver() { jq -r --arg k "$2" '.packages[$k].version // "absent"' "$1/package-lock.json"; }
+field()   { jq -r "$2" "$1.out/report.json"; }
+
+PAIR_OUTDATED=$(jq -cn --arg r "$ROOT_WORK" '{
+  vitest: {current: "5.0.3", wanted: "5.0.5", latest: "5.0.5", location: "\($r)/WS/node_modules/vitest"},
+  "@vitest/coverage-v8": {current: "5.0.3", wanted: "5.0.5", latest: "5.0.5", location: "\($r)/WS/node_modules/@vitest/coverage-v8"}
+}')
+# What npm's semver says: the exact peers admit only 5.0.3; the workspace's
+# own ^5.0.0 admits 5.0.5.
+PAIR_VIEW='{"vitest@5.0.3":"5.0.3","@vitest/coverage-v8@5.0.3":"5.0.3",
+            "vitest@^5.0.0":["5.0.3","5.0.4","5.0.5"],"@vitest/coverage-v8@^5.0.0":["5.0.3","5.0.4","5.0.5"]}'
+outdated_for() { printf '%s' "${PAIR_OUTDATED//"$ROOT_WORK/WS"/$1}"; }
+
+echo
+echo "case 1: two planned packages pin each other -> installed together at the root, manifests put back"
+D="$ROOT_WORK/c1"; make_fixture "$D"
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" run_script "$D")
+check "pair: exit 0" "0" "$rc"
+check "pair: vitest moved" "5.0.5" "$(lockver "$D" node_modules/vitest)"
+check "pair: coverage-v8 moved" "5.0.5" "$(lockver "$D" node_modules/@vitest/coverage-v8)"
+check "pair: no nested copy" "absent" "$(lockver "$D" controller/node_modules/@vitest/coverage-v8)"
+has   "pair: npm update was tried first" "update --ignore-scripts vitest @vitest/coverage-v8" "$D.out/calls.txt"
+has   "pair: installed together at their exact wanted versions" "install --ignore-scripts vitest@5.0.5 @vitest/coverage-v8@5.0.5" "$D.out/calls.txt"
+lacks "pair: not installed into the workspace (-w splits them)" " -w " "$D.out/calls.txt"
+lacks "pair: no npm update retry - the install is what moves them" "Running npm update again" "$D.out/stdout.txt"
+( cd "$D" && git diff --quiet -- package.json controller/package.json ) && ok "pair: every package.json byte-identical" \
+  || bad "pair: every package.json byte-identical" "$(cd "$D" && git diff -- package.json controller/package.json)"
+check "pair: the lockfile root entry is put back" '{"name":"fixture","workspaces":["./controller"]}' "$(jq -cS '.packages[""]' "$D/package-lock.json")"
+has   "pair: both are ordinary updates" "| \`vitest\` | 5.0.3 | 5.0.5 | workspace |" "$D.out/body.md"
+has   "pair: coverage-v8 is an ordinary update" "| \`@vitest/coverage-v8\` | 5.0.3 | 5.0.5 | workspace |" "$D.out/body.md"
+lacks "pair: nothing held back" "Held back by a dependent" "$D.out/body.md"
+check "pair: report has no held rows" "0" "$(field "$D" '.heldByRange | length')"
+check "pair: report counts both updates" "2" "$(field "$D" '.updated | length')"
+
+echo
+echo "case 2: the install splits the pair (vitest hoisted, coverage-v8 nested) -> undone, both held with the reason"
+D="$ROOT_WORK/c2"; make_fixture "$D"
+LOCK_BEFORE=$(cat "$D/package-lock.json")
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" NPM_INSTALL_SPLIT="@vitest/coverage-v8" run_script "$D")
+check "split: exit 0 (the pass is an improvement, not a condition)" "0" "$rc"
+check "split: lockfile put back byte for byte" "$LOCK_BEFORE" "$(cat "$D/package-lock.json")"
+( cd "$D" && git diff --quiet ) && ok "split: tree clean" || bad "split: tree clean" "$(cd "$D" && git diff --stat)"
+has   "split: node_modules re-synced after the undo" "ci --ignore-scripts" "$D.out/calls.txt"
+has   "split: the log says why it was undone" "it split the packages that pin each other" "$D.out/stdout.txt"
+has   "split: the log names the nested copy" "node_modules/@vitest/coverage-v8 is 5.0.3, not 5.0.5" "$D.out/stdout.txt"
+check "split: report holds both" "@vitest/coverage-v8,vitest" "$(field "$D" '[.heldByRange[].name] | sort | join(",")')"
+check "split: vitest is held by its partner's exact pin" "@vitest/coverage-v8 5.0.3" \
+  "$(field "$D" '.heldByRange[] | select(.name=="vitest") | .blockedBy | map("\(.name) \(.range)") | join(",")')"
+check "split: coverage-v8 is held by its partner's exact pin" "vitest 5.0.3" \
+  "$(field "$D" '.heldByRange[] | select(.name=="@vitest/coverage-v8") | .blockedBy | map("\(.name) \(.range)") | join(",")')"
+check "split: the report says the move together was undone, and why" "true" \
+  "$(field "$D" '[.heldByRange[].undone | test("split the packages that pin each other")] | all')"
+check "split: the workspace's own range is not named as a holder" "0" \
+  "$(field "$D" '[.heldByRange[].blockedBy[] | select(.name=="@fs/ppaas-controller")] | length')"
+has   "split: its own PR body heading" "#### Held back by a dependent's range (2)" "$D.out/body.md"
+has   "split: vitest's row names the pin and the undo" "| \`vitest\` | 5.0.3 | 5.0.5 | workspace | \`@vitest/coverage-v8\` (\`5.0.3\`); moving them together was undone: it split the packages that pin each other:" "$D.out/body.md"
+has   "split: coverage-v8's row too" "| \`@vitest/coverage-v8\` | 5.0.3 | 5.0.5 | workspace | \`vitest\` (\`5.0.3\`); moving them together was undone:" "$D.out/body.md"
+has   "split: In-range says nothing moved" "Nothing was updatable within the declared ranges." "$D.out/body.md"
+
+echo
+echo "case 3: installing the pair together fails -> undone, both held, each naming the other"
+D="$ROOT_WORK/c3"; make_fixture "$D"
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" NPM_INSTALL_FAIL=1 run_script "$D")
+check "install fails: exit 0" "0" "$rc"
+( cd "$D" && git diff --quiet ) && ok "install fails: tree clean" || bad "install fails: tree clean" "$(cd "$D" && git diff --stat)"
+check "install fails: report holds both" "2" "$(field "$D" '.heldByRange | length')"
+check "install fails: the reason is npm's exit" "npm exited 1" "$(field "$D" '.heldByRange[0].undone')"
+check "install fails: no bare re-derive install after a failure" "0" "$(grep -cx 'install --ignore-scripts' "$D.out/calls.txt")"
+has   "install fails: listed in the PR body" "moving them together was undone: npm exited 1" "$D.out/body.md"
+
+echo
+echo "case 4: a one-way pin is not a pair -> no install, held and named"
+# coverage-v8 pins vitest exactly, but vitest's own peer range admits the new
+# coverage-v8, so installing both would not be what frees them.
+D="$ROOT_WORK/c4"; make_fixture "$D"
+jq '.packages["node_modules/vitest"].peerDependencies["@vitest/coverage-v8"] = "^5.0.0"' "$D/package-lock.json" > "$D/lock.tmp" \
+  && mv "$D/lock.tmp" "$D/package-lock.json" && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam one-way )
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" run_script "$D")
+check "one-way: exit 0" "0" "$rc"
+lacks "one-way: no npm install" "install " "$D.out/calls.txt"
+check "one-way: vitest held by coverage-v8" "@vitest/coverage-v8 5.0.3" \
+  "$(field "$D" '.heldByRange[] | select(.name=="vitest") | .blockedBy | map("\(.name) \(.range)") | join(",")')"
+check "one-way: nothing claims an undone move" "0" "$(field "$D" '[.heldByRange[] | select(has("undone"))] | length')"
+
+echo
+echo "case 5: dry run -> reports the plan, runs nothing that writes"
+D="$ROOT_WORK/c5"; make_fixture "$D"
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" run_script "$D" --dry-run)
+check "dry run: exit 0" "0" "$rc"
+lacks "dry run: no npm update" "update " "$D.out/calls.txt"
+lacks "dry run: no npm install" "install " "$D.out/calls.txt"
+check "dry run: reports the plan" "2" "$(field "$D" '.updated | length')"
+
+echo
+printf '%d passed, %d failed\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

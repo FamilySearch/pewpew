@@ -43,6 +43,7 @@ STUB_DIR="$ROOT_WORK/bin"; mkdir -p "$STUB_DIR"
 #                      controller/node_modules, its root copy left where it was
 #                      (what `npm install -w controller` did in #438)
 #   NPM_INSTALL_FAIL   1 - `npm install <names>` exits 1 after its changes
+#   NPM_INSTALL_FAIL_FOR  name - ... only when that name is among those installed
 #   NPM_CALLS          file every invocation is appended to
 # `npm update`, `npm audit fix`, `npm ci` and a bare `npm install` change
 # nothing: npm update cannot move an exact pin, and the script itself puts the
@@ -82,6 +83,8 @@ case "$1" in
     for m in ${moves[@]+"${moves[@]}"}; do
       [ -n "$m" ] || continue
       name="${m%%=*}"; ver="${m#*=}"
+      # Only the packages this install names move.
+      printf '%s\n' "${named[@]}" | grep -qxF -- "$name@$ver" || continue
       if [ "$name" = "${NPM_INSTALL_SPLIT:-}" ]; then
         jq_in_place package-lock.json '.packages["controller/node_modules/" + $n] = (.packages["node_modules/" + $n] + {version: $v})' \
           --arg n "$name" --arg v "$ver"
@@ -92,7 +95,10 @@ case "$1" in
       jq_in_place package.json '.dependencies[$n] = "^" + $v' --arg n "$name" --arg v "$ver"
       jq_in_place package-lock.json '.packages[""].dependencies[$n] = "^" + $v' --arg n "$name" --arg v "$ver"
     done
-    [ "${NPM_INSTALL_FAIL:-}" != 1 ] || { echo "npm error code ERESOLVE" >&2; exit 1; } ;;
+    [ "${NPM_INSTALL_FAIL:-}" != 1 ] || { echo "npm error code ERESOLVE" >&2; exit 1; }
+    if [ -n "${NPM_INSTALL_FAIL_FOR:-}" ] && printf '%s\n' "${named[@]}" | grep -q -- "^${NPM_INSTALL_FAIL_FOR}@"; then
+      echo "npm error code ERESOLVE" >&2; exit 1
+    fi ;;
   *) echo "npm stub: unhandled: $*" >&2; exit 99 ;;
 esac
 NPMSTUB
@@ -197,7 +203,7 @@ check "split: lockfile put back byte for byte" "$LOCK_BEFORE" "$(cat "$D/package
 ( cd "$D" && git diff --quiet ) && ok "split: tree clean" || bad "split: tree clean" "$(cd "$D" && git diff --stat)"
 has   "split: node_modules re-synced after the undo" "ci --ignore-scripts" "$D.out/calls.txt"
 has   "split: the log says why it was undone" "it split the packages that pin each other" "$D.out/stdout.txt"
-has   "split: the log names the nested copy" "node_modules/@vitest/coverage-v8 is 5.0.3, not 5.0.5" "$D.out/stdout.txt"
+has   "split: the log names the root copy left behind" "node_modules/@vitest/coverage-v8 is 5.0.3, not 5.0.5" "$D.out/stdout.txt"
 check "split: report holds both" "@vitest/coverage-v8,vitest" "$(field "$D" '[.heldByRange[].name] | sort | join(",")')"
 check "split: vitest is held by its partner's exact pin" "@vitest/coverage-v8 5.0.3" \
   "$(field "$D" '.heldByRange[] | select(.name=="vitest") | .blockedBy | map("\(.name) \(.range)") | join(",")')"
@@ -210,7 +216,7 @@ check "split: the workspace's own range is not named as a holder" "0" \
 has   "split: its own PR body heading" "#### Held back by a dependent's range (2)" "$D.out/body.md"
 has   "split: vitest's row names the pin and the undo" "| \`vitest\` | 5.0.3 | 5.0.5 | workspace | \`@vitest/coverage-v8\` (\`5.0.3\`); moving them together was undone: it split the packages that pin each other:" "$D.out/body.md"
 has   "split: coverage-v8's row too" "| \`@vitest/coverage-v8\` | 5.0.3 | 5.0.5 | workspace | \`vitest\` (\`5.0.3\`); moving them together was undone:" "$D.out/body.md"
-has   "split: In-range says nothing moved" "Nothing was updatable within the declared ranges." "$D.out/body.md"
+has   "split: In-range says nothing moved" "None of the planned updates moved - see **Held back by a dependent's range** below." "$D.out/body.md"
 
 echo
 echo "case 3: installing the pair together fails -> undone, both held, each naming the other"
@@ -246,6 +252,47 @@ check "dry run: exit 0" "0" "$rc"
 lacks "dry run: no npm update" "update " "$D.out/calls.txt"
 lacks "dry run: no npm install" "install " "$D.out/calls.txt"
 check "dry run: reports the plan" "2" "$(field "$D" '.updated | length')"
+
+echo
+echo "case 6: a nested copy already at the wanted version, with no partner beside it -> not a split"
+# node_modules/some-plugin/node_modules/vitest@5.0.5 finds the hoisted
+# @vitest/coverage-v8 through Node's lookup, which is where it will be.
+D="$ROOT_WORK/c6"; make_fixture "$D"
+jq '.packages["node_modules/some-plugin"] = {version: "1.0.0", dev: true, dependencies: {vitest: "5.0.5"}}
+    | .packages["node_modules/some-plugin/node_modules/vitest"] = {version: "5.0.5", dev: true}' \
+  "$D/package-lock.json" > "$D/lock.tmp" && mv "$D/lock.tmp" "$D/package-lock.json" \
+  && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam nested )
+rc=$(NPM_OUTDATED="$(outdated_for "$D")" NPM_VIEW_VERSIONS="$PAIR_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5" run_script "$D")
+check "nested: exit 0" "0" "$rc"
+check "nested: vitest moved" "5.0.5" "$(lockver "$D" node_modules/vitest)"
+check "nested: coverage-v8 moved" "5.0.5" "$(lockver "$D" node_modules/@vitest/coverage-v8)"
+lacks "nested: not reported as a split" "it split the packages that pin each other" "$D.out/stdout.txt"
+check "nested: nothing held" "0" "$(field "$D" '.heldByRange | length')"
+
+echo
+echo "case 7: two unrelated pairs -> one install each; one failing does not undo the other"
+D="$ROOT_WORK/c7"; make_fixture "$D"
+jq '.packages.controller.devDependencies += {foo: "^1.0.0", bar: "^1.0.0"}
+    | .packages["node_modules/foo"] = {version: "1.0.0", dev: true, peerDependencies: {bar: "1.0.0"}}
+    | .packages["node_modules/bar"] = {version: "1.0.0", dev: true, peerDependencies: {foo: "1.0.0"}}' \
+  "$D/package-lock.json" > "$D/lock.tmp" && mv "$D/lock.tmp" "$D/package-lock.json"
+jq '.devDependencies += {foo: "^1.0.0", bar: "^1.0.0"}' "$D/controller/package.json" > "$D/pkg.tmp" \
+  && mv "$D/pkg.tmp" "$D/controller/package.json" \
+  && ( cd "$D" && git -c user.email=t@t -c user.name=t commit -qam two-pairs )
+TWO_OUTDATED=$(jq -c --arg d "$D" '. + {
+  foo: {current: "1.0.0", wanted: "1.0.1", latest: "1.0.1", location: "\($d)/node_modules/foo"},
+  bar: {current: "1.0.0", wanted: "1.0.1", latest: "1.0.1", location: "\($d)/node_modules/bar"}}' <<< "$(outdated_for "$D")")
+TWO_VIEW=$(jq -c '. + {"foo@1.0.0":"1.0.0","bar@1.0.0":"1.0.0","foo@^1.0.0":["1.0.0","1.0.1"],"bar@^1.0.0":["1.0.0","1.0.1"]}' <<< "$PAIR_VIEW")
+rc=$(NPM_OUTDATED="$TWO_OUTDATED" NPM_VIEW_VERSIONS="$TWO_VIEW" \
+     NPM_INSTALL_MOVES="vitest=5.0.5;@vitest/coverage-v8=5.0.5;foo=1.0.1;bar=1.0.1" NPM_INSTALL_FAIL_FOR=foo run_script "$D")
+check "two pairs: exit 0" "0" "$rc"
+check "two pairs: one install per pair" "2" "$(grep -c '^install --ignore-scripts [^ ]*@' "$D.out/calls.txt")"
+has   "two pairs: the vitest pair installed on its own" "install --ignore-scripts vitest@5.0.5 @vitest/coverage-v8@5.0.5" "$D.out/calls.txt"
+check "two pairs: vitest moved despite the other pair failing" "5.0.5" "$(lockver "$D" node_modules/vitest)"
+check "two pairs: coverage-v8 moved too" "5.0.5" "$(lockver "$D" node_modules/@vitest/coverage-v8)"
+check "two pairs: foo/bar held, with the reason" "bar:npm exited 1,foo:npm exited 1" \
+  "$(field "$D" '[.heldByRange[] | "\(.name):\(.undone)"] | sort | join(",")')"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

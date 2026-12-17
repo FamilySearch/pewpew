@@ -23,8 +23,8 @@
 // What `npm update` left behind and what holds it (perfqa-update PERF-4730),
 // including packages that pin each other (PERF-4830), and escaped table cells
 // were ported from FamilySearch/active-monitoring's copy of this script (#102,
-// PERF-4615), with an explicit check that the packages moved together land in
-// the same node_modules folder. The audit-fix gate stays this repo's own
+// PERF-4615), with an explicit check that the packages moved together can
+// find each other at their new versions. The audit-fix gate stays this repo's own
 // inline rule (no classify.mjs). Left out: the age gate, curation and nested
 // lockfiles, none of which exist here.
 //
@@ -463,9 +463,10 @@ if (heldByRange.length > 0) {
 //         package '@vitest/coverage-v8'" on every controller test). So it
 //         runs at the root, and the result is checked (splitPair): every
 //         copy of a pair member at its new version must find each partner, at
-//         its new version, in the same node_modules folder, and the root
-//         copies the plan named must be the ones that moved. A split is
-//         undone like any other failed pass.
+//         its new version, through Node's lookup, and the root copies the
+//         plan named must be the ones that moved. A split is undone like any
+//         other failed pass, and each group that pins each other gets its own
+//         pass, so one pair's failure never undoes another's.
 //       - at the root, npm records them as the root's own dependencies,
 //         dropping their `dev` flags. Once the declarations are put back, a
 //         plain `npm install` re-derives the flags from the manifests; after
@@ -679,10 +680,12 @@ function attemptPass (label, command, { restoreDeclarations = false, verify = nu
 // [{ name, wanted }]. Each root copy - the one the plan named - must now be at
 // its wanted version, and every copy of a member at its wanted version, root
 // or nested, must resolve each partner (Node's lookup, resolveKey) to the
-// partner's wanted version in the SAME node_modules folder. pewpew #438's
-// `npm install -w controller` broke exactly this: vitest hoisted to
-// node_modules/vitest, @vitest/coverage-v8 nested in controller/node_modules,
-// and vitest could not load it. An older copy of a member that some other
+// partner's wanted version. Not necessarily beside it: a copy nested under
+// another package finds the hoisted partner the way Node would, and that is
+// fine. pewpew #438's `npm install -w controller` broke exactly this: vitest
+// hoisted to node_modules/vitest, @vitest/coverage-v8 nested in
+// controller/node_modules, and the root vitest found only the old root
+// @vitest/coverage-v8. An older copy of a member that some other
 // package still needs is left alone: it is not what this pass installed.
 // Returns what is wrong, or null.
 function splitPair (packages, pair) {
@@ -696,13 +699,11 @@ function splitPair (packages, pair) {
   for (const { name, wanted } of pair) {
     for (const [key, version] of lockCopies(packages, name)) {
       if (version !== wanted) { continue; }
-      const dir = key.slice(0, -`node_modules/${name}`.length);
       for (const partner of pair.filter((p) => p.name !== name)) {
-        const beside = `${dir}node_modules/${partner.name}`;
         const found = resolveKey(packages, key, partner.name);
-        if (found !== beside || packages[found].version !== partner.wanted) {
+        if (!found || packages[found].version !== partner.wanted) {
           problems.push(`${key} finds ${partner.name} ${found ? `${packages[found].version} at ${found}` : "nowhere"},`
-            + ` not ${partner.wanted} beside it at ${beside}`);
+            + ` not ${partner.wanted}`);
         }
       }
     }
@@ -722,15 +723,15 @@ if (!DRY_RUN && heldByRange.length > 0) {
   const heldNames = new Set(heldByRange.filter((h) => atRootCopy.has(h.name)).map((h) => h.name));
   const blockers = new Map(heldByRange.map((h) => [h.name, atRootCopy.has(h.name) ? blockersOf(lockHeld, h.name, h.wanted) : []]));
   const indirectPins = new Map(); // indirect dependent -> the held names it pins
-  const pinEachOther = new Set();
+  const pinEachOther = new Map(); // held name -> the held names it pins both ways
   for (const h of heldByRange.filter((held) => heldNames.has(held.name))) {
     for (const blocker of blockers.get(h.name).filter((b) => b.known)) {
       if (blocker.where === "root" && heldNames.has(blocker.name)) {
         // Only when the pin runs both ways: a one-way pin by a package that
         // is itself held by something else is not resolved by installing both.
         if (blockers.get(blocker.name).some((b) => b.known && b.name === h.name)) {
-          pinEachOther.add(h.name);
-          pinEachOther.add(blocker.name);
+          pinEachOther.set(h.name, (pinEachOther.get(h.name) ?? new Set()).add(blocker.name));
+          pinEachOther.set(blocker.name, (pinEachOther.get(blocker.name) ?? new Set()).add(h.name));
         }
       } else if (blocker.where !== "workspace" && !planned.has(blocker.name) && PACKAGE_NAME.test(blocker.name)
         && (blocker.where === "nested" || !declaredDirectly(lockHeld, blocker.name))) {
@@ -759,14 +760,38 @@ if (!DRY_RUN && heldByRange.length > 0) {
   // never planned, since `npm outdated` reports only declared names.
   const together = heldByRange.filter((h) => pinEachOther.has(h.name) && PACKAGE_NAME.test(h.name) && /^[\w.+-]+$/.test(h.wanted)
     && lockHeld[`node_modules/${h.name}`]?.name === undefined);
-  if (together.length > 0) {
-    const pair = together.map(({ name, wanted }) => ({ name, wanted }));
+  // One pass per group that pins each other (the connected components of the
+  // mutual pins), so two unrelated pairs are neither installed nor judged as
+  // one: a failure in one pair must not undo the other.
+  const groups = [];
+  const grouped = new Set();
+  for (const start of together) {
+    if (grouped.has(start.name)) { continue; }
+    const group = [];
+    const queue = [start.name];
+    grouped.add(start.name);
+    while (queue.length > 0) {
+      const name = queue.shift();
+      group.push(together.find((h) => h.name === name));
+      for (const partner of pinEachOther.get(name) ?? []) {
+        if (!grouped.has(partner) && together.some((h) => h.name === partner)) {
+          grouped.add(partner);
+          queue.push(partner);
+        }
+      }
+    }
+    groups.push(group);
+  }
+  for (const group of groups.filter((g) => g.length > 1)) {
+    const pair = group.map(({ name, wanted }) => ({ name, wanted }));
     attemptPass("Moving the packages that pin each other together",
-      ["npm", "install", "--ignore-scripts", ...together.map((h) => `${h.name}@${h.wanted}`)],
+      ["npm", "install", "--ignore-scripts", ...group.map((h) => `${h.name}@${h.wanted}`)],
       { restoreDeclarations: true, verify: (packages) => splitPair(packages, pair) });
     if (lastPassProblem) {
       for (const { name } of pair) { undoneTogether.set(name, lastPassProblem); }
     }
+  }
+  if (groups.length > 0) {
     ({ moved, held: heldByRange } = tallyMoves());
   }
   // An indirect dependency is listed only when the pass that named it stood.
@@ -930,8 +955,9 @@ sections.push(`#### In-range updates (${updated.length})
 
 ${updated.length > 0
     ? markdownTable(["Package", "From", "To", "Type"], report.updated.map((u) => [`\`${u.name}\``, u.from, u.to, updateType(u)]))
-    : hasChanges && heldByRange.length > 0
-      ? "None of the planned updates moved - see **Held back by a dependent's range** below. The lockfile changes here are transitive: npm re-resolving them, or `npm audit fix` (see **Security audit** below)."
+    : heldByRange.length > 0
+      ? "None of the planned updates moved - see **Held back by a dependent's range** below."
+        + (hasChanges ? " The lockfile changes here are transitive: npm re-resolving them, or `npm audit fix` (see **Security audit** below)." : "")
       : hasChanges
         ? "No direct dependency was updatable in range; the lockfile change here came from `npm audit fix` - see **Security audit** below."
         : "Nothing was updatable within the declared ranges."}`);

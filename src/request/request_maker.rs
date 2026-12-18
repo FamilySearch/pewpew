@@ -26,7 +26,7 @@ use serde_json as json;
 
 use super::{
     body_template_as_hyper_body, response_handler::ResponseHandler, AutoReturn, BlockSender,
-    Outgoing, StatsTx, StreamItem, TemplateValues,
+    EndpointTags, Millis, Outgoing, StatsTx, StreamItem, TemplateTag, TemplateValues,
 };
 
 use std::{
@@ -206,7 +206,13 @@ impl RequestMaker {
                 headers.insert(CONTENT_LENGTH, content_length.into());
             }
             debug!("final headers={:?}", headers);
-            info!("RequestMaker::send_request method=\"{}\" url=\"{}\" request_headers={:?} tags={:?}", method, url.as_str(), headers, tags);
+            info!(
+                "request endpoint={} {} {}",
+                TemplateTag(&tags, "_id", template_values.as_json()),
+                method,
+                url
+            );
+            debug!("RequestMaker::send_request method=\"{}\" url=\"{}\" request_headers={:?} tags={:?}", method, url.as_str(), headers, tags);
             let mut request_provider = json::json!({});
             let request_obj = request_provider
                 .as_object_mut()
@@ -307,6 +313,9 @@ impl RequestMaker {
                 }).and_then(|r| {
                     future::ready(r)
                 })
+                // The bool records whether the outcome was already logged: once a response arrives, ResponseHandler
+                // or BodyHandler logs it, so a later error must not log a second outcome line
+                .map_err(|e| (e, false))
                 .and_then(move |response| {
                     let rh = ResponseHandler {
                         provider_delays,
@@ -324,9 +333,9 @@ impl RequestMaker {
                     let response = hyper::Response::from_parts(head, body.boxed().map_err(std::io::Error::other).boxed());
                     debug!("RequestMaker::send_request Response<BoxBody>={:?}", response);
                     rh.handle(response, auto_returns)
-                        .map_err(TestError::from)
+                        .map_err(|e| (TestError::from(e), true))
                 })
-                .or_else(move |r| {
+                .or_else(move |(r, outcome_logged)| {
                     let r = match r {
                         TestError::Recoverable(r) => r,
                         _ => return future::err(r).a(),
@@ -340,6 +349,16 @@ impl RequestMaker {
                         })
                         .collect();
                     let tags = Arc::new(tags);
+                    if outcome_logged {
+                        debug!("request error after response {} error={}", EndpointTags(&tags), r);
+                    } else {
+                        info!(
+                            "request failed {} elapsed={} error={}",
+                            EndpointTags(&tags),
+                            Millis(now.elapsed().as_micros() as u64),
+                            r
+                        );
+                    }
                     let mut futures = Vec::new();
                     if outgoing2.iter().any(|o| o.tx.is_logger()) {
                         let error = json::json!({

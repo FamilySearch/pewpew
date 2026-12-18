@@ -82,7 +82,17 @@ impl ResponseHandler {
             .collect::<Result<BTreeSet<_>, RecoverableError>>();
         let included_outgoing_indexes = match included_outgoing_indexes {
             Ok(i) => i,
-            Err(e) => return future::err(e).a(),
+            Err(e) => {
+                // BodyHandler never runs for this response, so log its outcome here
+                log::info!(
+                    "response {} status={} rtt={} error={}",
+                    EndpointTemplateTags(&self.tags, template_values.as_json()),
+                    status,
+                    Millis(self.now.elapsed().as_micros() as u64),
+                    e
+                );
+                return future::err(e).a();
+            }
         };
         let ce_header = response.headers().get("content-encoding").map(|h| {
             h.to_str()
@@ -132,7 +142,7 @@ impl ResponseHandler {
         let tags = self.tags;
         body_future
             .then(move |body_value| {
-                log::info!("ResponseHandler::handle status={:?} headers={:?} tags={:?} body_value=\"{:?}\"", status, headers, tags, body_value);
+                log::debug!("ResponseHandler::handle status={:?} headers={:?} tags={:?} body_value=\"{:?}\"", status, headers, tags, body_value);
                 let bh = BodyHandler {
                     included_outgoing_indexes,
                     now,

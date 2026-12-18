@@ -7,7 +7,7 @@ use futures::{
     future::{select_all, try_join_all},
     FutureExt, TryFutureExt,
 };
-use log::debug;
+use log::{debug, info};
 use serde_json as json;
 
 use std::{
@@ -18,7 +18,10 @@ use std::{
     time::{Instant, SystemTime},
 };
 
-use super::{BlockSender, Outgoing, ProviderDelays, ProviderOrLogger, StatsTx, TemplateValues};
+use super::{
+    BlockSender, EndpointTags, Millis, Outgoing, ProviderDelays, ProviderOrLogger, StatsTx,
+    TemplateValues,
+};
 
 pub(super) struct BodyHandler {
     pub(super) included_outgoing_indexes: BTreeSet<usize>,
@@ -73,6 +76,23 @@ impl BodyHandler {
             })
             .collect();
         let tags = Arc::new(tags);
+        // The one INFO outcome line for a request that got a response. A body error is reported here too, rather
+        // than as a failed request, since the status and rtt are known
+        match &error_result {
+            None => info!(
+                "response {} status={} rtt={}",
+                EndpointTags(&tags),
+                self.status,
+                Millis(rtt)
+            ),
+            Some(e) => info!(
+                "response {} status={} rtt={} error={}",
+                EndpointTags(&tags),
+                self.status,
+                Millis(rtt),
+                e
+            ),
+        }
         self.provider_delays.log(&tags, &stats_tx);
 
         let send_response_stat = move |kind, rtt| {

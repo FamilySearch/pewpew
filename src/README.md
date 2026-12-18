@@ -57,6 +57,7 @@ C:\vcpkg> set VCPKGRS_DYNAMIC=1 (or simply set it as your environment variable)
   - Fixed [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592), `url` stack overflow in `Url::origin()` (vulnerability); 2.5.8 to 2.5.9
   - Fixed [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649), [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) and [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659), `serde_json` (vulnerabilities); 1.0.151 to 1.0.157
   - Updated the yanked `serde`, `serde_core`, `serde_derive`, `pin-project-lite` and `yoke-derive` crates
+  - Updated `env_logger` from 0.11.11 to 0.11.13, which moves it to `jiff` 1, so only one version of `jiff` is built
   - Replaced `chrono`, which is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)), with `jiff` for the test start and end times in the stats output. `json_env_logger` still depends on `chrono` until [PERF-4621](https://github.com/FamilySearch/pewpew/pull/466) removes it.
 
 ### v0.5.15

@@ -239,4 +239,45 @@ mod tests {
         let r = block_on(rh.handle(Default::default(), auto_returns));
         assert!(r.is_ok());
     }
+
+    #[test]
+    fn logs_where_clause_error_on_the_response_line() {
+        super::super::test_logger::init();
+        let id = "where-err";
+        // `response.foo` is null, so indexing into it fails when the where clause runs
+        let select = config::Select::simple(
+            "1",
+            config::EndpointProvidesSendOptions::Force,
+            None,
+            Some("response.foo.bar == 1"),
+            None,
+        );
+        let (tx, _rx) = channel::channel(channel::Limit::Static(1), false, "where-err");
+        let outgoing = vec![Outgoing::new(select, ProviderOrLogger::Provider(tx))].into();
+        let (stats_tx, _stats_rx) = futures_channel::unbounded();
+        let rh = ResponseHandler {
+            provider_delays: ProviderDelays::new(),
+            template_values: json::json!({"response": {}}).into(),
+            precheck_rr_providers: 0,
+            rr_providers: 0,
+            outgoing,
+            now: Instant::now(),
+            stats_tx,
+            tags: Arc::new(maplit::btreemap! {"_id".into() => Template::simple(id)}),
+        };
+
+        let auto_returns: Option<futures::future::Pending<_>> = None;
+        let r = block_on(rh.handle(Default::default(), auto_returns));
+        assert!(r.is_err());
+
+        let lines = super::super::test_logger::info_lines(id);
+        assert_eq!(lines.len(), 1, "{:?}", lines);
+        assert!(
+            lines[0].starts_with("response endpoint=where-err "),
+            "{:?}",
+            lines
+        );
+        assert!(lines[0].contains(" status=200 rtt="), "{:?}", lines);
+        assert!(lines[0].contains(" error="), "{:?}", lines);
+    }
 }

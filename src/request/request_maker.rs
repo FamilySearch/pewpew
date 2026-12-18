@@ -448,4 +448,79 @@ mod tests {
             assert!(r.is_ok());
         });
     }
+
+    /// Sends one GET request for an endpoint with this `_id` and returns its INFO lines.
+    async fn send_and_get_info_lines(id: &str, url: &str) -> Vec<String> {
+        super::super::test_logger::init();
+        let (stats_tx, _stats_rx) = futures_channel::unbounded();
+        let rm = RequestMaker {
+            url: Template::simple(url),
+            method: Method::GET,
+            headers: Vec::new(),
+            body: BodyTemplate::None,
+            rr_providers: 0,
+            client: create_http_client(Duration::from_secs(60)).unwrap().into(),
+            stats_tx,
+            no_auto_returns: true,
+            outgoing: Vec::new().into(),
+            precheck_rr_providers: 0,
+            tags: Arc::new(maplit::btreemap! {
+                "_id".into() => Template::simple(id),
+                "method".into() => Template::simple("GET"),
+                "url".into() => Template::simple(url),
+            }),
+            timeout: Duration::from_secs(120),
+        };
+        let r = rm.send_request(Vec::new()).await;
+        assert!(r.is_ok());
+        super::super::test_logger::info_lines(id)
+    }
+
+    #[test]
+    fn logs_request_and_response_lines() {
+        let rt = Runtime::new().unwrap();
+        rt.block_on(async move {
+            let (port, ..) = test_common::start_test_server(None).await;
+            let url = format!("http://127.0.0.1:{}", port);
+            let lines = send_and_get_info_lines("request-ok", &url).await;
+            assert_eq!(lines.len(), 2, "{:?}", lines);
+            assert_eq!(lines[0], format!("request endpoint=request-ok GET {}", url));
+            assert!(
+                lines[1].starts_with(&format!("response endpoint=request-ok GET {} status=", url)),
+                "{:?}",
+                lines
+            );
+            assert!(lines[1].contains(" rtt="), "{:?}", lines);
+            assert!(!lines[1].contains("error="), "{:?}", lines);
+        });
+    }
+
+    #[test]
+    fn logs_one_failed_line_for_a_connection_error() {
+        let rt = Runtime::new().unwrap();
+        rt.block_on(async move {
+            // Nothing listens on a port that was just released, so the connection is refused
+            let port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let url = format!("http://127.0.0.1:{}", port);
+            let lines = send_and_get_info_lines("request-failed", &url).await;
+            assert_eq!(lines.len(), 2, "{:?}", lines);
+            assert_eq!(
+                lines[0],
+                format!("request endpoint=request-failed GET {}", url)
+            );
+            assert!(
+                lines[1].starts_with(&format!(
+                    "request failed endpoint=request-failed GET {} elapsed=",
+                    url
+                )),
+                "{:?}",
+                lines
+            );
+            assert!(lines[1].contains(" error="), "{:?}", lines);
+        });
+    }
 }

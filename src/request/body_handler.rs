@@ -473,4 +473,121 @@ mod tests {
         };
         assert!(b, "receiver 3 is closed, {:?}", r);
     }
+
+    /// Fails when evaluated: `foo` is the string "bar", which cannot be indexed into
+    const PROVIDES_ERROR_SELECT: &str = "response.body.foo.bar";
+
+    /// Runs a BodyHandler for an endpoint with this `_id` and returns its INFO lines.
+    fn body_handler_info_lines(
+        id: &str,
+        selects: Vec<Select>,
+        result: Result<Option<json::Value>, RecoverableError>,
+    ) -> Vec<String> {
+        super::super::test_logger::init();
+        let mut receivers = Vec::new();
+        let outgoing: Vec<_> = selects
+            .into_iter()
+            .map(|select| {
+                let (outgoing, rx) = create_outgoing(select);
+                receivers.push(rx);
+                outgoing
+            })
+            .collect();
+        let included_outgoing_indexes = (0..outgoing.len()).collect();
+        let (stats_tx, _stats_rx) = futures_channel::unbounded();
+        let bh = BodyHandler {
+            now: Instant::now(),
+            provider_delays: ProviderDelays::new(),
+            template_values: json::json!({"response": {}}).into(),
+            included_outgoing_indexes,
+            outgoing: outgoing.into(),
+            stats_tx,
+            status: 200,
+            tags: Arc::new(btreemap! {"_id".into() => Template::simple(id) }),
+        };
+        let auto_returns: Option<futures::future::Ready<()>> = None;
+        let _ = block_on(bh.handle(result, auto_returns));
+        super::super::test_logger::info_lines(id)
+    }
+
+    #[test]
+    fn logs_one_info_response_line() {
+        let lines = body_handler_info_lines(
+            "body-ok",
+            vec![Select::simple("1", Force, None, None, None)],
+            Ok(Some(json::json!({"foo": "bar"}))),
+        );
+        assert_eq!(lines.len(), 1, "{:?}", lines);
+        assert!(
+            lines[0].starts_with("response endpoint=body-ok "),
+            "{:?}",
+            lines
+        );
+        assert!(lines[0].contains(" status=200 rtt="), "{:?}", lines);
+        assert!(lines[0].ends_with("ms"), "{:?}", lines);
+        assert!(!lines[0].contains("error="), "{:?}", lines);
+    }
+
+    #[test]
+    fn logs_body_error_on_the_response_line() {
+        let error = RecoverableError::BodyErr(Arc::new(std::io::Error::other("body broke")));
+        let lines = body_handler_info_lines("body-err", Vec::new(), Err(error));
+        assert_eq!(lines.len(), 1, "{:?}", lines);
+        assert!(
+            lines[0].starts_with("response endpoint=body-err "),
+            "{:?}",
+            lines
+        );
+        assert!(lines[0].contains(" status=200 rtt="), "{:?}", lines);
+        assert!(lines[0].contains("error="), "{:?}", lines);
+        assert!(lines[0].contains("body broke"), "{:?}", lines);
+    }
+
+    #[test]
+    fn logs_provides_error_on_the_response_line() {
+        let lines = body_handler_info_lines(
+            "provides-err",
+            vec![
+                Select::simple("1", Force, None, None, None),
+                Select::simple(PROVIDES_ERROR_SELECT, IfNotFull, None, None, None),
+            ],
+            Ok(Some(json::json!({"foo": "bar"}))),
+        );
+        assert_eq!(lines.len(), 1, "{:?}", lines);
+        assert!(
+            lines[0].starts_with("response endpoint=provides-err "),
+            "{:?}",
+            lines
+        );
+        assert!(lines[0].contains(" status=200 rtt="), "{:?}", lines);
+        assert!(lines[0].contains("error="), "{:?}", lines);
+    }
+
+    #[test]
+    fn logs_blocked_provides_error_on_its_own_line() {
+        let lines = body_handler_info_lines(
+            "block-err",
+            vec![Select::simple(
+                PROVIDES_ERROR_SELECT,
+                Block,
+                None,
+                None,
+                None,
+            )],
+            Ok(Some(json::json!({"foo": "bar"}))),
+        );
+        assert_eq!(lines.len(), 2, "{:?}", lines);
+        assert!(
+            lines[0].starts_with("response endpoint=block-err "),
+            "{:?}",
+            lines
+        );
+        assert!(!lines[0].contains("error="), "{:?}", lines);
+        assert!(
+            lines[1].starts_with("response endpoint=block-err "),
+            "{:?}",
+            lines
+        );
+        assert!(lines[1].contains(" provides error="), "{:?}", lines);
+    }
 }

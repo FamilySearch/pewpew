@@ -2,6 +2,8 @@
 mod body_handler;
 mod request_maker;
 mod response_handler;
+#[cfg(test)]
+mod test_logger;
 
 use self::body_handler::BodyHandler;
 use self::request_maker::RequestMaker;

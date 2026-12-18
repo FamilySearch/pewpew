@@ -249,6 +249,31 @@ mod json_logger {
         let backtrace =
             (backtrace.status() == BacktraceStatus::Captured).then(|| backtrace.to_string());
 
+        let msg = format!("panicked at '{payload}'");
+
+        // A panic must never vanish: if RUST_LOG filters out the `panic` target (RUST_LOG=off, or only module
+        // directives such as pewpew=debug), write the same JSON line straight to stderr instead
+        let metadata = log::Metadata::builder()
+            .level(log::Level::Error)
+            .target("panic")
+            .build();
+        if !log::logger().enabled(&metadata) {
+            let mut line = serde_json::json!({
+                "level": "ERROR",
+                "target": "panic",
+                "msg": msg,
+                "thread": thread_name,
+            });
+            if let Some(location) = &location {
+                line["location"] = location.as_str().into();
+            }
+            if let Some(backtrace) = &backtrace {
+                line["backtrace"] = backtrace.as_str().into();
+            }
+            eprintln!("{line}");
+            return;
+        }
+
         let mut key_values: Vec<(&str, Value)> = vec![("thread", Value::from(thread_name))];
         if let Some(location) = &location {
             key_values.push(("location", Value::from(location.as_str())));
@@ -263,7 +288,7 @@ mod json_logger {
                 .file(info.location().map(|location| location.file()))
                 .line(info.location().map(|location| location.line()))
                 .key_values(&key_values)
-                .args(format_args!("panicked at '{payload}'"))
+                .args(format_args!("{msg}"))
                 .build(),
         );
     }

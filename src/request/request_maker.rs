@@ -26,7 +26,7 @@ use serde_json as json;
 
 use super::{
     body_template_as_hyper_body, response_handler::ResponseHandler, AutoReturn, BlockSender,
-    EndpointTags, Millis, Outgoing, StatsTx, StreamItem, TemplateTag, TemplateValues,
+    EndpointTags, EndpointTemplateTags, Millis, Outgoing, StatsTx, StreamItem, TemplateValues,
 };
 
 use std::{
@@ -206,11 +206,10 @@ impl RequestMaker {
                 headers.insert(CONTENT_LENGTH, content_length.into());
             }
             debug!("final headers={:?}", headers);
+            // Same endpoint tags as the outcome lines, so they match up and a secret in the url is not logged
             info!(
-                "request endpoint={} {} {}",
-                TemplateTag(&tags, "_id", template_values.as_json()),
-                method,
-                url
+                "request {}",
+                EndpointTemplateTags(&tags, template_values.as_json())
             );
             debug!("RequestMaker::send_request method=\"{}\" url=\"{}\" request_headers={:?} tags={:?}", method, url.as_str(), headers, tags);
             let mut request_provider = json::json!({});

@@ -27,7 +27,7 @@ saved=$(mktemp)
 cp package-lock.json "$saved"
 child=""
 
-# shellcheck disable=SC2317  # reached only through the trap below
+# shellcheck disable=SC2317,SC2329  # reached only through the trap below
 on_signal() {
   trap - TERM INT
   if [ -n "$child" ]; then

@@ -199,7 +199,17 @@ fn init_env_logger() {
 /// [`DEFAULT_LOG_LEVEL`] when RUST_LOG is unset, and module directives such as `pewpew=debug,hyper=off`.
 mod json_logger {
     use log::kv::Value;
-    use std::{backtrace::Backtrace, backtrace::BacktraceStatus, panic, thread};
+    use std::{backtrace::Backtrace, backtrace::BacktraceStatus, panic, sync::OnceLock, thread};
+
+    /// Logs panics without RUST_LOG filtering, so no filter (`off`, module-only directives or a `/regex`) can hide
+    /// a panic. The default std hook ignores RUST_LOG the same way.
+    static PANIC_LOGGER: OnceLock<Box<dyn log::Log>> = OnceLock::new();
+
+    fn json_logger() -> impl log::Log {
+        structured_logger::Builder::with_level("trace")
+            .with_msg_field()
+            .build()
+    }
 
     /// Builds the RUST_LOG filter. `None` (RUST_LOG unset) gives [`super::DEFAULT_LOG_LEVEL`].
     pub fn filter(spec: Option<&str>) -> env_filter::Filter {
@@ -217,17 +227,18 @@ mod json_logger {
         let filter = filter(std::env::var("RUST_LOG").ok().as_deref());
         let max_level = filter.filter();
         // Let every record through structured-logger; the env_filter wrapper decides what is logged
-        let logger = structured_logger::Builder::with_level("trace")
-            .with_msg_field()
-            .build();
-        log::set_boxed_logger(Box::new(env_filter::FilteredLog::new(logger, filter)))
-            .expect("failed to initialize the JSON logger");
+        log::set_boxed_logger(Box::new(env_filter::FilteredLog::new(
+            json_logger(),
+            filter,
+        )))
+        .expect("failed to initialize the JSON logger");
         log::set_max_level(max_level);
+        let _ = PANIC_LOGGER.set(Box::new(json_logger()));
         panic::set_hook(Box::new(log_panic));
     }
 
-    /// Logs a panic as one JSON line at error level with target `panic`. Like the default std hook, the backtrace
-    /// is only included when RUST_BACKTRACE (or RUST_LIB_BACKTRACE) enables it.
+    /// Logs a panic as one JSON line at error level with target `panic`, whatever RUST_LOG is. Like the default std
+    /// hook, the backtrace is only included when RUST_BACKTRACE (or RUST_LIB_BACKTRACE) enables it.
     fn log_panic(info: &panic::PanicHookInfo<'_>) {
         let thread = thread::current();
         let thread_name = thread.name().unwrap_or("unnamed");
@@ -249,31 +260,6 @@ mod json_logger {
         let backtrace =
             (backtrace.status() == BacktraceStatus::Captured).then(|| backtrace.to_string());
 
-        let msg = format!("panicked at '{payload}'");
-
-        // A panic must never vanish: if RUST_LOG filters out the `panic` target (RUST_LOG=off, or only module
-        // directives such as pewpew=debug), write the same JSON line straight to stderr instead
-        let metadata = log::Metadata::builder()
-            .level(log::Level::Error)
-            .target("panic")
-            .build();
-        if !log::logger().enabled(&metadata) {
-            let mut line = serde_json::json!({
-                "level": "ERROR",
-                "target": "panic",
-                "msg": msg,
-                "thread": thread_name,
-            });
-            if let Some(location) = &location {
-                line["location"] = location.as_str().into();
-            }
-            if let Some(backtrace) = &backtrace {
-                line["backtrace"] = backtrace.as_str().into();
-            }
-            eprintln!("{line}");
-            return;
-        }
-
         let mut key_values: Vec<(&str, Value)> = vec![("thread", Value::from(thread_name))];
         if let Some(location) = &location {
             key_values.push(("location", Value::from(location.as_str())));
@@ -281,14 +267,18 @@ mod json_logger {
         if let Some(backtrace) = &backtrace {
             key_values.push(("backtrace", Value::from(backtrace.as_str())));
         }
-        log::logger().log(
+        let logger: &dyn log::Log = match PANIC_LOGGER.get() {
+            Some(logger) => logger.as_ref(),
+            None => log::logger(),
+        };
+        logger.log(
             &log::Record::builder()
                 .level(log::Level::Error)
                 .target("panic")
                 .file(info.location().map(|location| location.file()))
                 .line(info.location().map(|location| location.line()))
                 .key_values(&key_values)
-                .args(format_args!("{msg}"))
+                .args(format_args!("panicked at '{payload}'"))
                 .build(),
         );
     }

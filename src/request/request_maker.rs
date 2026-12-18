@@ -206,11 +206,6 @@ impl RequestMaker {
                 headers.insert(CONTENT_LENGTH, content_length.into());
             }
             debug!("final headers={:?}", headers);
-            // Same endpoint tags as the outcome lines, so they match up and a secret in the url is not logged
-            info!(
-                "request {}",
-                EndpointTemplateTags(&tags, template_values.as_json())
-            );
             debug!("RequestMaker::send_request method=\"{}\" url=\"{}\" request_headers={:?} tags={:?}", method, url.as_str(), headers, tags);
             let mut request_provider = json::json!({});
             let request_obj = request_provider
@@ -286,6 +281,12 @@ impl RequestMaker {
             }
             request_obj.insert("method".into(), method.as_str().into());
             template_values.insert("request".into(), request_provider);
+            // Same endpoint tags as the outcome lines, so they match up and a secret in the url is not logged. Logged
+            // after `request` is added, so a tag such as `${request.url.pathname}` renders here too
+            info!(
+                "request {}",
+                EndpointTemplateTags(&tags, template_values.as_json())
+            );
             request.headers_mut().extend(headers);
 
             let mut response_future = client.request(request).map_err(|e| {
@@ -451,6 +452,16 @@ mod tests {
 
     /// Sends one GET request for an endpoint with this `_id` and returns its INFO lines.
     async fn send_and_get_info_lines(id: &str, url: &str) -> Vec<String> {
+        send_and_get_info_lines_with_url_tag(id, url, url, 0).await
+    }
+
+    /// Like `send_and_get_info_lines`, with its own `url` tag template and request provider flags.
+    async fn send_and_get_info_lines_with_url_tag(
+        id: &str,
+        url: &str,
+        url_tag: &str,
+        rr_providers: u16,
+    ) -> Vec<String> {
         super::super::test_logger::init();
         let (stats_tx, _stats_rx) = futures_channel::unbounded();
         let rm = RequestMaker {
@@ -458,7 +469,7 @@ mod tests {
             method: Method::GET,
             headers: Vec::new(),
             body: BodyTemplate::None,
-            rr_providers: 0,
+            rr_providers,
             client: create_http_client(Duration::from_secs(60)).unwrap().into(),
             stats_tx,
             no_auto_returns: true,
@@ -467,7 +478,7 @@ mod tests {
             tags: Arc::new(maplit::btreemap! {
                 "_id".into() => Template::simple(id),
                 "method".into() => Template::simple("GET"),
-                "url".into() => Template::simple(url),
+                "url".into() => Template::simple(url_tag),
             }),
             timeout: Duration::from_secs(120),
         };
@@ -521,6 +532,29 @@ mod tests {
                 lines
             );
             assert!(lines[1].contains(" error="), "{:?}", lines);
+        });
+    }
+
+    #[test]
+    fn logs_request_url_tag_overrides_on_both_lines() {
+        let rt = Runtime::new().unwrap();
+        rt.block_on(async move {
+            let (port, ..) = test_common::start_test_server(None).await;
+            let url = format!("http://127.0.0.1:{}/some/path", port);
+            let lines = send_and_get_info_lines_with_url_tag(
+                "request-url-tag",
+                &url,
+                "${request.url.pathname}",
+                REQUEST_URL,
+            )
+            .await;
+            assert_eq!(lines.len(), 2, "{:?}", lines);
+            assert_eq!(lines[0], "request endpoint=request-url-tag GET /some/path");
+            assert!(
+                lines[1].starts_with("response endpoint=request-url-tag GET /some/path status="),
+                "{:?}",
+                lines
+            );
         });
     }
 }

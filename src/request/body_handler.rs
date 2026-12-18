@@ -76,24 +76,10 @@ impl BodyHandler {
             })
             .collect();
         let tags = Arc::new(tags);
-        // The one INFO outcome line for a request that got a response. A body error is reported here too, rather
-        // than as a failed request, since the status and rtt are known
-        match &error_result {
-            None => info!(
-                "response {} status={} rtt={}",
-                EndpointTags(&tags),
-                self.status,
-                Millis(rtt)
-            ),
-            Some(e) => info!(
-                "response {} status={} rtt={} error={}",
-                EndpointTags(&tags),
-                self.status,
-                Millis(rtt),
-                e
-            ),
-        }
         self.provider_delays.log(&tags, &stats_tx);
+        let log_tags = tags.clone();
+        // Errors found while sending to the provides, reported on the INFO outcome line
+        let mut outcome_errors: Vec<String> = Vec::new();
 
         let send_response_stat = move |kind, rtt| {
             let mut futures = Vec::new();
@@ -139,6 +125,7 @@ impl BodyHandler {
             futures.push(f.map(|_| Ok(())).a().b3());
         }
         if let Some(e) = error_result {
+            outcome_errors.push(e.to_string());
             let kind = stats::StatKind::RecoverableError(e);
             futures.push(send_response_stat(kind, None).a3());
         } else {
@@ -153,6 +140,7 @@ impl BodyHandler {
                     Ok(v) => v.map(|v| v.map_err(Into::into)),
                     Err(e) => {
                         let r = RecoverableError::ExecutingExpression(e);
+                        outcome_errors.push(r.to_string());
                         let kind = stats::StatKind::RecoverableError(r);
                         futures.push(send_response_stat(kind, None).a3());
                         continue;
@@ -166,7 +154,19 @@ impl BodyHandler {
                             o.tx.name()
                         );
                         let tx = o.tx.clone();
-                        let f = BlockSender::new(iter, tx).into_future().map(|_| Ok(()));
+                        let provides_tags = log_tags.clone();
+                        let f = BlockSender::new(iter, tx).into_future().map(move |r| {
+                            // A blocked send finishes after the outcome line was logged, so its error gets a line
+                            // of its own. It is not sent to stats
+                            if let Err(e) = r {
+                                info!(
+                                    "response {} provides error={}",
+                                    EndpointTags(&provides_tags),
+                                    e
+                                );
+                            }
+                            Ok(())
+                        });
                         if o.tx.is_logger() {
                             futures.push(f.c3());
                         } else {
@@ -182,6 +182,7 @@ impl BodyHandler {
                             let v = match v {
                                 Ok(v) => v,
                                 Err(r) => {
+                                    outcome_errors.push(r.to_string());
                                     let kind = stats::StatKind::RecoverableError(r);
                                     futures.push(send_response_stat(kind, None).a3());
                                     break;
@@ -201,6 +202,7 @@ impl BodyHandler {
                             let v = match v {
                                 Ok(v) => v,
                                 Err(r) => {
+                                    outcome_errors.push(r.to_string());
                                     let kind = stats::StatKind::RecoverableError(r);
                                     futures.push(send_response_stat(kind, None).a3());
                                     break;
@@ -225,6 +227,24 @@ impl BodyHandler {
                 });
                 futures.push(f.b().b3());
             }
+        }
+        // The one INFO outcome line for a request that got a response. Body and provides errors are reported here,
+        // rather than as a failed request, since the status and rtt are known
+        if outcome_errors.is_empty() {
+            info!(
+                "response {} status={} rtt={}",
+                EndpointTags(&log_tags),
+                self.status,
+                Millis(rtt)
+            );
+        } else {
+            info!(
+                "response {} status={} rtt={} error={}",
+                EndpointTags(&log_tags),
+                self.status,
+                Millis(rtt),
+                outcome_errors.join("; ")
+            );
         }
         futures.push(send_response_stat(stats::StatKind::Response(self.status), Some(rtt)).a3());
         try_join_all(futures).map_ok(|_| ())

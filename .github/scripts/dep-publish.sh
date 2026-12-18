@@ -6,7 +6,7 @@
 # Decision table:
 #   HAS_UPDATES != true, MAJORS_COUNT = 0  -> nothing to do, exit 0 - unless
 #                                             something was held back (below)
-#   HAS_UPDATES != true, anything held     -> no PR either; the body, with its
+#   HAS_UPDATES != true, HELD_COUNT > 0    -> no PR either; the body, with its
 #                                             "Held back" tables, goes to the
 #                                             step summary so they are not lost
 #   HAS_UPDATES != true, MAJORS_COUNT > 0  -> no lockfile changed, so there is
@@ -24,6 +24,8 @@
 #   GITHUB_REPOSITORY, GH_TOKEN, LOCKFILES (newline-separated, root-relative)
 # Optional env:
 #   UPDATE_COUNT (0), MAJORS_COUNT (0), VALIDATION_DETAILS_FILE (markdown, appended),
+#   HELD_COUNT (0; held-back rows plus a reverted audit fix, summed from the
+#   reports - decides whether the body goes to the summary, not its headings),
 #   REPAIR_WORKFLOW (dependency-agent.lock.yml; empty disables the hand-off),
 #   LABELS (dependencies,javascript), GITHUB_SERVER_URL, GITHUB_RUN_ID,
 #   GITHUB_OUTPUT, GITHUB_STEP_SUMMARY, GIT_REMOTE (origin)
@@ -32,6 +34,7 @@ set -euo pipefail
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 UPDATE_COUNT="${UPDATE_COUNT:-0}"
 MAJORS_COUNT="${MAJORS_COUNT:-0}"
+HELD_COUNT="${HELD_COUNT:-0}"
 LABELS="${LABELS:-dependencies,javascript}"
 REPAIR_WORKFLOW="${REPAIR_WORKFLOW-dependency-agent.lock.yml}"
 GITHUB_SERVER_URL="${GITHUB_SERVER_URL:-https://github.com}"
@@ -47,9 +50,10 @@ if [ "${HAS_UPDATES:-false}" != "true" ]; then
   # Everything planned can be held back (a pin that could not be moved, or
   # npm audit fix reverted) with no lockfile change at all. There is no diff
   # to open a PR from, but the tables saying what was held and why belong
-  # where someone will see them, not only in the raw log.
+  # where someone will see them, not only in the raw log. The count comes
+  # from the reports, so a reworded heading cannot hide the tables.
   HELD=false
-  if [ -n "${PR_BODY_FILE:-}" ] && [ -s "$PR_BODY_FILE" ] && grep -q '^#### Held back' "$PR_BODY_FILE"; then HELD=true; fi
+  if [ "$HELD_COUNT" -gt 0 ] && [ -n "${PR_BODY_FILE:-}" ] && [ -s "$PR_BODY_FILE" ]; then HELD=true; fi
   if [ "$MAJORS_COUNT" -gt 0 ]; then
     summary "No in-range updates or audit fixes this month, so no lockfile changed and there is no diff to open a pull request from. **${MAJORS_COUNT} out-of-range version(s) are waiting for the repair agent** but it can only work on an open PR; see the run log for the list. This is a known gap: dispatch the agent by hand at a PR if one is wanted this month."
   elif [ "$HELD" = true ]; then

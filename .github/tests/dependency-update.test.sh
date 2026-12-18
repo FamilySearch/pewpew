@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for .github/scripts/dependency-update.mjs: packages that pin each other
-# (PERF-4830). Modelled on fs-eng/perfqa-update's
+# (PERF-4830) - and, at the end, dep-publish.sh's no-PR step summary.
+# Modelled on fs-eng/perfqa-update's
 # .github/tests/dependency-update.test.sh.
 #
 # Runs the real script in a throwaway git repo shaped like this one - a root
@@ -409,6 +410,11 @@ check "lone: exit 0" "0" "$rc"
 lacks "lone: no npm install" "install " "$D.out/calls.txt"
 has   "lone: the log names it and its partner" "::warning::vitest pins each other with @vitest/coverage-v8" "$D.out/stdout.txt"
 check "lone: both held" "2" "$(field "$D" '.heldByRange | length')"
+check "lone: the report says why it was not tried" \
+  "its partner @vitest/coverage-v8 could not be installed with it (moved already, an alias, or an unusable version)" \
+  "$(field "$D" '.heldByRange[] | select(.name=="vitest") | .notTried')"
+check "lone: nothing claims an undone move" "0" "$(field "$D" '[.heldByRange[] | select(has("undone"))] | length')"
+has   "lone: its PR body row says the move together was not tried" "| \`vitest\` | 5.0.3 | 5.0.5 | workspace | \`@vitest/coverage-v8\` (\`5.0.3\`); moving them together was not tried: its partner @vitest/coverage-v8 could not be installed with it" "$D.out/body.md"
 
 echo
 echo "case 11: npm audit fix splits a pair that was moved together -> audit fix reverted, the pair kept"
@@ -492,6 +498,50 @@ has   "ls error: node_modules re-synced after the undo" "ci --ignore-scripts" "$
 check "ls error: the reason names the missing tree" "true" \
   "$(field "$D" '[.heldByRange[].undone | startswith("it could not be checked: npm ls produced no dependency tree")] | all')"
 check "ls error: report holds both" "2" "$(field "$D" '.heldByRange | length')"
+
+# --- dep-publish.sh ----------------------------------------------------------
+# Only its HAS_UPDATES != true branch, which exits before any git or gh call.
+PUBLISH="$REPO_ROOT/.github/scripts/dep-publish.sh"
+HELD_HEADING="#### Held back by a dependent's range"
+HELD_BODY="$HELD_HEADING (1)
+
+| Package | Stays at | Its range allows | Type | Held by |
+|---|---|---|---|---|
+| \`vitest\` | 5.0.3 | 5.0.5 | workspace | \`@vitest/coverage-v8\` (\`5.0.3\`) |"
+# run_publish <dir> <held count> <body> -> prints the exit code; summary in <dir>/summary.md
+run_publish() {
+  local d="$1"; mkdir -p "$d"
+  printf '%s\n' "$3" > "$d/body.md"; : > "$d/summary.md"; : > "$d/output.txt"
+  ( GITHUB_REPOSITORY=FamilySearch/example HAS_UPDATES=false MAJORS_COUNT=0 HELD_COUNT="$2" \
+      PR_BODY_FILE="$d/body.md" GITHUB_STEP_SUMMARY="$d/summary.md" GITHUB_OUTPUT="$d/output.txt" \
+      bash "$PUBLISH" > "$d/stdout.txt" 2>&1 )
+  echo $?
+}
+
+echo
+echo "case 17: publish, no lockfile change but something held -> no PR, the held tables reach the step summary"
+D="$ROOT_WORK/p17"
+rc=$(run_publish "$D" 1 "$HELD_BODY")
+check "publish held: exit 0" "0" "$rc"
+has   "publish held: says what was held" "some updates were held back. What held them, and why:" "$D/summary.md"
+has   "publish held: the table is in the summary" "| \`vitest\` | 5.0.3 | 5.0.5 | workspace |" "$D/summary.md"
+has   "publish held: no PR" "pr_number=" "$D/output.txt"
+
+echo
+echo "case 18: publish, nothing changed and nothing held -> nothing to do, no table"
+D="$ROOT_WORK/p18"
+rc=$(run_publish "$D" 0 "$HELD_BODY")
+check "publish nothing: exit 0" "0" "$rc"
+has   "publish nothing: says nothing to do" "nothing to do." "$D/summary.md"
+lacks "publish nothing: no table" "| \`vitest\` |" "$D/summary.md"
+
+echo
+echo "case 19: publish, held with a reworded heading -> still summarised (keyed off the count, not the heading)"
+D="$ROOT_WORK/p19"
+rc=$(run_publish "$D" 1 "${HELD_BODY/"$HELD_HEADING"/#### Still waiting on a dependent}")
+check "reworded: exit 0" "0" "$rc"
+lacks "reworded: the body really has no Held back heading" "#### Held back" "$D/body.md"
+has   "reworded: the table still reaches the summary" "| \`vitest\` | 5.0.3 | 5.0.5 | workspace |" "$D/summary.md"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

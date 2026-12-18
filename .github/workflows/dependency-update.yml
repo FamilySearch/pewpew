@@ -78,7 +78,7 @@ jobs:
           # Teed for the failure issue; braces keep every write to GITHUB_OUTPUT.
           {
             CFG=.github/dependency-update.json
-            HAS_UPDATES=false; UPDATE_COUNT=0; MAJORS_COUNT=0; LOCKFILES=""
+            HAS_UPDATES=false; UPDATE_COUNT=0; MAJORS_COUNT=0; HELD_COUNT=0; LOCKFILES=""
             : > "$RUNNER_TEMP/projects.txt"
             # fd 3, not stdin: commands in the body (npm, the validate command) can read
             # stdin, and one that does swallows the remaining project paths - the repair
@@ -100,12 +100,15 @@ jobs:
                 LOCKFILES="${LOCKFILES}${p}/package-lock.json"$'\n'
               fi
               MAJORS_COUNT=$(( MAJORS_COUNT + $(jq '.agentCandidates' "$r") ))
+              # Counted from the report, not the body's headings, so rewording
+              # a heading cannot drop the held tables from the step summary.
+              HELD_COUNT=$(( HELD_COUNT + $(jq '(.heldByRange | length) + (if .auditFixHeldBack then 1 else 0 end)' "$r") ))
             done 3< <(jq -r '.projects[].path' "$CFG")
             {
-              echo "has_updates=$HAS_UPDATES"; echo "update_count=$UPDATE_COUNT"; echo "majors_count=$MAJORS_COUNT"
+              echo "has_updates=$HAS_UPDATES"; echo "update_count=$UPDATE_COUNT"; echo "majors_count=$MAJORS_COUNT"; echo "held_count=$HELD_COUNT"
               echo "lockfiles<<EOF_LOCK"; printf '%s' "$LOCKFILES"; echo "EOF_LOCK"
             } >> "$GITHUB_OUTPUT"
-            echo "has_updates=$HAS_UPDATES update_count=$UPDATE_COUNT majors_count=$MAJORS_COUNT"
+            echo "has_updates=$HAS_UPDATES update_count=$UPDATE_COUNT majors_count=$MAJORS_COUNT held_count=$HELD_COUNT"
           } 2>&1 | tee -a "$RUNNER_TEMP/automation.log"
 
       # Each project's validate command comes from the config through an
@@ -156,6 +159,7 @@ jobs:
           HAS_UPDATES: ${{ steps.update.outputs.has_updates }}
           UPDATE_COUNT: ${{ steps.update.outputs.update_count }}
           MAJORS_COUNT: ${{ steps.update.outputs.majors_count }}
+          HELD_COUNT: ${{ steps.update.outputs.held_count }}
           LOCKFILES: ${{ steps.update.outputs.lockfiles }}
           VALIDATION: ${{ steps.validate.outputs.validation || 'skipped' }}
           VALIDATION_DETAILS_FILE: ${{ runner.temp }}/validation.md

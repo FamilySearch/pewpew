@@ -42,6 +42,7 @@
 //   updated[] rows: { name, from, to, type, unblocks?: [names] } - type "indirect" for a pinner 2b moved
 //   heldByRange[] rows: { name, current, wanted, type, blockedBy: [{ name, range, unverified? }], undone? }
 //     undone: why the pass that tried to move it together with what pins it was undone
+//     notTried: why it was not tried with what pins it - its partner could not be installed with it
 //   outOfRange[] rows: { name, type, wanted, latest, crossesMajor, held: <reason>|null }
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import console from "node:console";
@@ -747,6 +748,7 @@ const indirectMoved = [];
 // Held name -> why the pass that installed it with its pinning partner was
 // undone, so the PR body says the pair was tried, not only who pins it.
 const undoneTogether = new Map();
+const notTriedTogether = new Map();
 // The pairs whose pass stood, and the lockfile they were judged against:
 // `npm audit fix` re-resolves the whole tree too, so step 3 checks them again.
 const pairsStood = [];
@@ -819,10 +821,12 @@ if (!DRY_RUN && heldByRange.length > 0) {
   // A group of one is a package whose partner left `together` - moved by the
   // retry above, an alias, or a wanted version npm cannot be handed. Installing
   // it alone cannot free a pin that runs both ways, so it is not tried; it
-  // stays held, and the log says why.
+  // stays held, and the log and its PR body row say why.
   for (const [lone] of groups.filter((g) => g.length === 1)) {
-    console.log(`::warning::${lone.name} pins each other with ${[...pinEachOther.get(lone.name)].join(", ")},`
+    const partners = [...pinEachOther.get(lone.name)].join(", ");
+    console.log(`::warning::${lone.name} pins each other with ${partners},`
       + " which cannot be installed with it (moved already, an alias, or an unusable version), so it is not moved on its own.");
+    notTriedTogether.set(lone.name, `its partner ${partners} could not be installed with it (moved already, an alias, or an unusable version)`);
   }
   // Every pass re-resolves the whole tree, so each one also re-checks the
   // pairs that stood before it: a later group's install may not split them.
@@ -959,6 +963,7 @@ if (lockBeforeUpdate) {
   for (const h of heldByRange) {
     h.blockedBy = atRootCopy.has(h.name) ? heldBy(blockersOf(finalLock, h.name, h.wanted)) : [];
     if (undoneTogether.has(h.name)) { h.undone = undoneTogether.get(h.name); }
+    if (notTriedTogether.has(h.name)) { h.notTried = notTriedTogether.get(h.name); }
   }
 }
 const updated = moved;
@@ -1027,11 +1032,12 @@ ${updated.length > 0
 if (heldByRange.length > 0) {
   sections.push(`#### Held back by a dependent's range (${heldByRange.length})
 
-\`npm outdated\` said these could move within the declared ranges, but another package's own range or peer requirement (an exact pin, a \`~\` range) holds them back - the one named under "Held by". Pins this run could move - an indirect dependency's, or packages pinning each other - were moved above; these could not. "Stays at" is what this PR ships. They get there once that dependent allows it - usually its own next release. A row whose "Held by" also says the move together was undone pins each other with its partner, and installing both at once did not produce a usable tree, for the reason given.
+\`npm outdated\` said these could move within the declared ranges, but another package's own range or peer requirement (an exact pin, a \`~\` range) holds them back - the one named under "Held by". Pins this run could move - an indirect dependency's, or packages pinning each other - were moved above; these could not. "Stays at" is what this PR ships. They get there once that dependent allows it - usually its own next release. A row whose "Held by" also says the move together was undone pins each other with its partner, and installing both at once did not produce a usable tree, for the reason given; one that says it was not tried pins each other with a partner that could not be installed alongside it, so it was not moved on its own.
 
 ${markdownTable(["Package", "Stays at", "Its range allows", "Type", "Held by"], heldByRange.map((h) => [`\`${h.name}\``, h.current, h.wanted, h.type,
     [(h.blockedBy ?? []).map((b) => `\`${b.name}\` (\`${b.range}\`${b.unverified ? ", unverified" : ""})`).join(", "),
-      ...(h.undone ? [`moving them together was undone: ${h.undone}`] : [])].filter(Boolean).join("; ") || "-"]))}`);
+      ...(h.undone ? [`moving them together was undone: ${h.undone}`] : []),
+      ...(h.notTried ? [`moving them together was not tried: ${h.notTried}`] : [])].filter(Boolean).join("; ") || "-"]))}`);
 }
 
 if (auditFixHeldBack) {

@@ -1,5 +1,219 @@
 import "@testing-library/jest-dom";
-import { externalTooltipHandler, externalTooltipPlugin, isolatedSampleRadius, tooltipFooter, tooltipLabelShortener, tooltipRowFilter, tooltipRowSort } from "../charts";
+
+// The WASM histogram is not loadable under jest; allErrorsChart only reads the status counts.
+jest.mock("@fs/hdr-histogram-wasm", () => {
+  class HDRHistogram {
+    getTotalCount () { return BigInt(0); }
+    add () { /* noop */ }
+    clone () { return new HDRHistogram(); }
+    free () { /* noop */ }
+  }
+  return { HDRHistogram };
+});
+
+import { allErrorsChart, externalTooltipHandler, externalTooltipPlugin, isErrorStatus, isolatedSampleRadius, requestFailureCount, requestFailureKind, tooltipFooter, tooltipLabelShortener, tooltipRowFilter, tooltipRowSort } from "../charts";
+import { DataPoint } from "../model";
+
+const makeDP = (
+  time: number,
+  statusCounts: Record<string, number>,
+  testErrors: Record<string, number> = {},
+  requestTimeouts?: number
+): DataPoint => new DataPoint({
+  time,
+  duration: 60,
+  endTime: time + 60,
+  rttHistogram: "base64string",
+  startTime: time,
+  statusCounts,
+  testErrors,
+  requestTimeouts
+});
+
+/** A data point as parsed from an older results file without testErrors or requestTimeouts. */
+const makeOldDP = (time: number, statusCounts: Record<string, number>): DataPoint => new DataPoint({
+  time,
+  duration: 60,
+  endTime: time + 60,
+  rttHistogram: "base64string",
+  startTime: time,
+  statusCounts
+} as any);
+
+describe("allErrorsChart", () => {
+  let canvas: HTMLCanvasElement;
+
+  let consoleError: jest.SpyInstance;
+
+  beforeEach(() => {
+    canvas = document.createElement("canvas");
+    document.body.appendChild(canvas);
+    // jsdom has no real 2d context, so Chart.js logs "can't acquire context" and skips drawing.
+    // These tests only check the datasets the chart is built with.
+    consoleError = jest.spyOn(console, "error").mockImplementation(() => { /* noop */ });
+  });
+
+  afterEach(() => {
+    consoleError.mockRestore();
+    canvas.remove();
+  });
+
+  it("plots only 4xx and 5xx statuses, leaving out 2xx successes and 3xx redirects", () => {
+    const chart = allErrorsChart(canvas, [
+      ["GET /api", [makeDP(1000, { "200": 5, "201": 1, "204": 2, "301": 1, "302": 1, "304": 3, "400": 1, "404": 2, "500": 1, "503": 4 })]]
+    ]);
+    try {
+      expect(chart.data.datasets.map((dataset) => dataset.label))
+        .toEqual(["400 GET /api", "404 GET /api", "500 GET /api", "503 GET /api"]);
+    } finally {
+      chart.destroy();
+    }
+  });
+
+  it("produces no datasets when only 2xx and 3xx codes are present", () => {
+    const chart = allErrorsChart(canvas, [
+      ["GET /api", [makeDP(1000, { "200": 5, "204": 2, "302": 1 })]],
+      ["POST /api", [makeDP(1000, { "201": 3, "307": 1 })]]
+    ]);
+    try {
+      expect(chart.data.datasets).toEqual([]);
+    } finally {
+      chart.destroy();
+    }
+  });
+
+  it("plots the error counts for each data point of the endpoint", () => {
+    const chart = allErrorsChart(canvas, [
+      ["GET /api", [makeDP(1000, { "204": 2, "404": 1 }), makeDP(1060, { "204": 5 })]]
+    ]);
+    try {
+      expect(chart.data.datasets).toHaveLength(1);
+      expect(chart.data.datasets[0].data).toEqual([{ x: new Date(1000 * 1000), y: 1 }, { x: new Date(1060 * 1000), y: 0 }]);
+    } finally {
+      chart.destroy();
+    }
+  });
+});
+
+describe("allErrorsChart request failures", () => {
+  const CONNECTION_REFUSED = "connection error: `error trying to connect: tcp connect error: Connection refused (os error 111)`";
+  const CONNECTION_CLOSED = "connection error: `connection closed before message completed`";
+  const BODY_ERROR = "body error: error reading a body from connection";
+  const PROVIDER_DELAY = "endpoint was delayed waiting for provider `sessionId`";
+  const EXPRESSION_ERROR = "indexing into json. Path was `response.body.id` at line 1 column 1";
+  let canvas: HTMLCanvasElement;
+  let consoleError: jest.SpyInstance;
+
+  beforeEach(() => {
+    canvas = document.createElement("canvas");
+    document.body.appendChild(canvas);
+    // jsdom has no real 2d context, so Chart.js logs "can't acquire context" and skips drawing.
+    consoleError = jest.spyOn(console, "error").mockImplementation(() => { /* noop */ });
+  });
+
+  afterEach(() => {
+    consoleError.mockRestore();
+    canvas.remove();
+  });
+
+  const build = (allEndpoints: [string, DataPoint[]][]) => {
+    const chart = allErrorsChart(canvas, allEndpoints);
+    const datasets = chart.data.datasets.map(({ label, data }) => ({ label, data }));
+    chart.destroy();
+    return datasets;
+  };
+
+  it("shows a test with only connection failures instead of an empty chart", () => {
+    const datasets = build([["GET /api", [makeDP(1000, {}, { [CONNECTION_REFUSED]: 7 })]]]);
+    expect(datasets).toEqual([{ label: "Connection errors GET /api", data: [{ x: new Date(1000 * 1000), y: 7 }] }]);
+  });
+
+  it("groups connection and body errors into one series each and adds timeouts after the status codes", () => {
+    const datasets = build([
+      ["GET /api", [makeDP(1000, { "200": 5, "503": 1 }, { [CONNECTION_REFUSED]: 2, [CONNECTION_CLOSED]: 3, [BODY_ERROR]: 1 }, 4)]]
+    ]);
+    expect(datasets.map(({ label }) => label))
+      .toEqual(["503 GET /api", "Connection errors GET /api", "Body errors GET /api", "Timeouts GET /api"]);
+    expect(datasets.map(({ data }) => (data[0] as any).y)).toEqual([1, 5, 1, 4]);
+  });
+
+  it("leaves out provider delays and expression errors", () => {
+    expect(build([["GET /api", [makeDP(1000, { "200": 5 }, { [PROVIDER_DELAY]: 75, [EXPRESSION_ERROR]: 2 })]]])).toEqual([]);
+  });
+
+  it("sums each kind per time bucket and plots zero for buckets without it", () => {
+    const datasets = build([
+      ["GET /api", [
+        makeDP(1000, {}, { [CONNECTION_REFUSED]: 2, [CONNECTION_CLOSED]: 1, [PROVIDER_DELAY]: 9 }),
+        makeDP(1060, {}, {}, 3),
+        makeDP(1120, {}, { [CONNECTION_CLOSED]: 4 }, 1)
+      ]],
+      ["POST /api", [makeDP(1000, {}, { [BODY_ERROR]: 2 })]]
+    ]);
+    expect(datasets).toEqual([
+      { label: "Connection errors GET /api", data: [
+        { x: new Date(1000 * 1000), y: 3 },
+        { x: new Date(1060 * 1000), y: 0 },
+        { x: new Date(1120 * 1000), y: 4 }
+      ] },
+      { label: "Timeouts GET /api", data: [
+        { x: new Date(1000 * 1000), y: 0 },
+        { x: new Date(1060 * 1000), y: 3 },
+        { x: new Date(1120 * 1000), y: 1 }
+      ] },
+      { label: "Body errors POST /api", data: [{ x: new Date(1000 * 1000), y: 2 }] }
+    ]);
+  });
+
+  it("handles data points without testErrors or requestTimeouts from older results files", () => {
+    const dp = makeOldDP(1000, { "200": 5, "404": 1 });
+    expect(dp.testErrors).toBeUndefined();
+    expect(build([["GET /api", [dp]]]).map(({ label }) => label)).toEqual(["404 GET /api"]);
+  });
+});
+
+describe("requestFailureKind", () => {
+  it("names connection and body errors", () => {
+    expect(requestFailureKind("connection error: `connection closed before message completed`")).toBe("Connection errors");
+    expect(requestFailureKind("body error: error reading a body from connection")).toBe("Body errors");
+  });
+
+  it.each([
+    "endpoint was delayed waiting for provider `sessionId`",
+    "indexing into json. Path was `a.b` at line 1 column 1",
+    "request timed out",
+    "",
+    "Connection error: `x`"
+  ])("is undefined for %j", (testError) => {
+    expect(requestFailureKind(testError)).toBeUndefined();
+  });
+});
+
+describe("requestFailureCount", () => {
+  it("sums the counts of every message of one kind", () => {
+    const dp = makeDP(1000, {}, { "connection error: `a`": 2, "connection error: `b`": 3, "body error: c": 4 });
+    expect(requestFailureCount(dp, "Connection errors")).toBe(5);
+    expect(requestFailureCount(dp, "Body errors")).toBe(4);
+  });
+
+  it("is zero when testErrors is missing", () => {
+    expect(requestFailureCount(makeOldDP(1000, {}), "Connection errors")).toBe(0);
+  });
+});
+
+describe("isErrorStatus", () => {
+  it.each(["100", "200", "201", "204", "299", "301", "302", "304", "399"])("is false for %s", (status) => {
+    expect(isErrorStatus(status)).toBe(false);
+  });
+
+  it.each(["400", "401", "404", "429", "499", "500", "502", "503", "599"])("is true for %s", (status) => {
+    expect(isErrorStatus(status)).toBe(true);
+  });
+
+  it.each(["", " ", "abc", "4xx", "404.5", "-500", " 500", "500 ", "5e2", "NaN"])("is false for the non-numeric value %j", (status) => {
+    expect(isErrorStatus(status)).toBe(false);
+  });
+});
 
 describe("tooltipLabelShortener", () => {
   it("drops the scheme and host when every label is on the same host", () => {

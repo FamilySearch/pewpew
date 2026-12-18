@@ -937,11 +937,11 @@ export function isErrorStatus (status: string): boolean {
  * Request failures from pewpew's `testErrors` that the "All Errors" chart plots, as
  * [message prefix, series name]. The prefixes must match the `Display` impl for
  * `RecoverableError` in pewpew's src/error.rs:
- *   line 32: BodyErr(e) => "body error: {e}"
- *   line 33: ConnectionErr(_, e) => "connection error: `{e}`"
- * Left out on purpose: ProviderDelay (line 35, "endpoint was delayed waiting for provider ...") is a
- * throttling warning, not a failed request, and ExecutingExpression (line 34) is a config/script error.
- * Timeouts (line 36) never reach `testErrors`; src/stats.rs counts them in `requestTimeouts` instead.
+ *   BodyErr(e) => "body error: {e}"
+ *   ConnectionErr(_, e) => "connection error: `{e}`"
+ * Left out on purpose: ProviderDelay ("endpoint was delayed waiting for provider ...") is a
+ * throttling warning, not a failed request, and ExecutingExpression is a config/script error.
+ * Timeouts never reach `testErrors`; src/stats.rs counts them in `requestTimeouts` instead.
  */
 const REQUEST_FAILURE_PREFIXES = [
   ["connection error: ", "Connection errors"],
@@ -1012,7 +1012,7 @@ export function allErrorsChart (el: HTMLCanvasElement, allEndpoints: [string, Da
       }
     }
     if (hasTimeouts) {
-      series.push([TIMEOUTS_SERIES, (dp) => dp.requestTimeouts || 0]);
+      series.push([TIMEOUTS_SERIES, (dp) => dp.requestTimeouts]);
     }
 
     // Create a dataset for each series

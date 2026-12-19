@@ -182,6 +182,108 @@ mod args {
     }
 }
 
+/// RUST_LOG filter used by every output format when RUST_LOG is unset.
+/// Info logs one line per request and one per response, so it is meant for local `try` runs.
+const DEFAULT_LOG_LEVEL: &str = "warn";
+
+/// Logging for the human (non-JSON) output formats: env_logger with the pewpew default level.
+fn init_env_logger() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(DEFAULT_LOG_LEVEL))
+        .init();
+}
+
+/// JSON logging for the `-f json` output formats of `run` and `try`.
+///
+/// structured-logger writes the JSON lines, but its own `init()` only understands a single global level and
+/// defaults to Info. RUST_LOG is applied with env_filter instead, so the JSON formats match the human formats:
+/// [`DEFAULT_LOG_LEVEL`] when RUST_LOG is unset, and module directives such as `pewpew=debug,hyper=off`.
+mod json_logger {
+    use log::kv::Value;
+    use std::{backtrace::Backtrace, backtrace::BacktraceStatus, panic, sync::OnceLock, thread};
+
+    /// Logs panics without RUST_LOG filtering, so no filter (`off`, module-only directives or a `/regex`) can hide
+    /// a panic. The default std hook ignores RUST_LOG the same way.
+    static PANIC_LOGGER: OnceLock<Box<dyn log::Log>> = OnceLock::new();
+
+    fn json_logger() -> impl log::Log {
+        structured_logger::Builder::with_level("trace")
+            .with_msg_field()
+            .build()
+    }
+
+    /// Builds the RUST_LOG filter. `None` (RUST_LOG unset) gives [`super::DEFAULT_LOG_LEVEL`].
+    pub fn filter(spec: Option<&str>) -> env_filter::Filter {
+        env_filter::Builder::new()
+            .parse(spec.unwrap_or(super::DEFAULT_LOG_LEVEL))
+            .build()
+    }
+
+    /// Registers the JSON logger with the `log` crate and installs a panic hook that logs panics through it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a logger has already been registered.
+    pub fn init() {
+        let filter = filter(std::env::var("RUST_LOG").ok().as_deref());
+        let max_level = filter.filter();
+        // Let every record through structured-logger; the env_filter wrapper decides what is logged
+        log::set_boxed_logger(Box::new(env_filter::FilteredLog::new(
+            json_logger(),
+            filter,
+        )))
+        .expect("failed to initialize the JSON logger");
+        log::set_max_level(max_level);
+        let _ = PANIC_LOGGER.set(Box::new(json_logger()));
+        panic::set_hook(Box::new(log_panic));
+    }
+
+    /// Logs a panic as one JSON line at error level with target `panic`, whatever RUST_LOG is. Like the default std
+    /// hook, the backtrace is only included when RUST_BACKTRACE (or RUST_LIB_BACKTRACE) enables it.
+    fn log_panic(info: &panic::PanicHookInfo<'_>) {
+        let thread = thread::current();
+        let thread_name = thread.name().unwrap_or("unnamed");
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("Box<dyn Any>");
+        let location = info.location().map(|location| {
+            format!(
+                "{}:{}:{}",
+                location.file(),
+                location.line(),
+                location.column()
+            )
+        });
+        let backtrace = Backtrace::capture();
+        let backtrace =
+            (backtrace.status() == BacktraceStatus::Captured).then(|| backtrace.to_string());
+
+        let mut key_values: Vec<(&str, Value)> = vec![("thread", Value::from(thread_name))];
+        if let Some(location) = &location {
+            key_values.push(("location", Value::from(location.as_str())));
+        }
+        if let Some(backtrace) = &backtrace {
+            key_values.push(("backtrace", Value::from(backtrace.as_str())));
+        }
+        let logger: &dyn log::Log = match PANIC_LOGGER.get() {
+            Some(logger) => logger.as_ref(),
+            None => log::logger(),
+        };
+        logger.log(
+            &log::Record::builder()
+                .level(log::Level::Error)
+                .target("panic")
+                .file(info.location().map(|location| location.file()))
+                .line(info.location().map(|location| location.line()))
+                .key_values(&key_values)
+                .args(format_args!("panicked at '{payload}'"))
+                .build(),
+        );
+    }
+}
+
 fn main() {
     if !io::stdout().is_terminal() {
         yansi::disable();
@@ -199,10 +301,9 @@ fn main() {
         ExecConfig::Run(ref run_config) => {
             match run_config.output_format {
                 RunOutputFormat::Json => {
-                    json_env_logger::init();
-                    json_env_logger::panic_hook();
+                    json_logger::init();
                 }
-                _ => env_logger::init(),
+                _ => init_env_logger(),
             }
             info!("log::max_level() = {}", log::max_level());
             debug!("{{\"run_config\":{}}}", run_config);
@@ -210,10 +311,9 @@ fn main() {
         ExecConfig::Try(ref try_config) => {
             match try_config.format {
                 TryRunFormat::Json => {
-                    json_env_logger::init();
-                    json_env_logger::panic_hook();
+                    json_logger::init();
                 }
-                _ => env_logger::init(),
+                _ => init_env_logger(),
             }
             info!("log::max_level()={}", log::max_level());
             debug!("{{\"try_config\":{}}}", try_config);
@@ -276,6 +376,32 @@ mod tests {
     static YAML_FILE2: &str = "./tests/int_on_demand.yaml";
     static TEST_DIR: &str = "./tests/";
     static STATS_FILE: &str = "stats-paths.json";
+
+    #[test]
+    fn json_logger_filter_defaults_to_warn() {
+        let filter = super::json_logger::filter(None);
+        assert_eq!(filter.filter(), log::LevelFilter::Warn);
+    }
+
+    #[test]
+    fn json_logger_filter_supports_module_directives() {
+        let filter = super::json_logger::filter(Some("pewpew=debug,hyper=off"));
+        assert_eq!(filter.filter(), log::LevelFilter::Debug);
+        let enabled = |target: &str, level: log::Level| {
+            filter.enabled(&log::Metadata::builder().target(target).level(level).build())
+        };
+        assert!(enabled("pewpew", log::Level::Debug));
+        assert!(!enabled("pewpew", log::Level::Trace));
+        assert!(!enabled("hyper", log::Level::Error));
+        // No directive for other modules and no global level means they are off
+        assert!(!enabled("channel", log::Level::Error));
+    }
+
+    #[test]
+    fn json_logger_filter_global_level() {
+        let filter = super::json_logger::filter(Some("info"));
+        assert_eq!(filter.filter(), log::LevelFilter::Info);
+    }
 
     #[test]
     fn base_clap_verify() {

@@ -82,7 +82,17 @@ impl ResponseHandler {
             .collect::<Result<BTreeSet<_>, RecoverableError>>();
         let included_outgoing_indexes = match included_outgoing_indexes {
             Ok(i) => i,
-            Err(e) => return future::err(e).a(),
+            Err(e) => {
+                // BodyHandler never runs for this response, so log its outcome here
+                log::info!(
+                    "response {} status={} rtt={} error={}",
+                    EndpointTemplateTags(&self.tags, template_values.as_json()),
+                    status,
+                    Millis(self.now.elapsed().as_micros() as u64),
+                    e
+                );
+                return future::err(e).a();
+            }
         };
         let ce_header = response.headers().get("content-encoding").map(|h| {
             h.to_str()
@@ -132,7 +142,7 @@ impl ResponseHandler {
         let tags = self.tags;
         body_future
             .then(move |body_value| {
-                log::info!("ResponseHandler::handle status={:?} headers={:?} tags={:?} body_value=\"{:?}\"", status, headers, tags, body_value);
+                log::debug!("ResponseHandler::handle status={:?} headers={:?} tags={:?} body_value=\"{:?}\"", status, headers, tags, body_value);
                 let bh = BodyHandler {
                     included_outgoing_indexes,
                     now,
@@ -228,5 +238,46 @@ mod tests {
 
         let r = block_on(rh.handle(Default::default(), auto_returns));
         assert!(r.is_ok());
+    }
+
+    #[test]
+    fn logs_where_clause_error_on_the_response_line() {
+        super::super::test_logger::init();
+        let id = "where-err";
+        // `response.foo` is null, so indexing into it fails when the where clause runs
+        let select = config::Select::simple(
+            "1",
+            config::EndpointProvidesSendOptions::Force,
+            None,
+            Some("response.foo.bar == 1"),
+            None,
+        );
+        let (tx, _rx) = channel::channel(channel::Limit::Static(1), false, "where-err");
+        let outgoing = vec![Outgoing::new(select, ProviderOrLogger::Provider(tx))].into();
+        let (stats_tx, _stats_rx) = futures_channel::unbounded();
+        let rh = ResponseHandler {
+            provider_delays: ProviderDelays::new(),
+            template_values: json::json!({"response": {}}).into(),
+            precheck_rr_providers: 0,
+            rr_providers: 0,
+            outgoing,
+            now: Instant::now(),
+            stats_tx,
+            tags: Arc::new(maplit::btreemap! {"_id".into() => Template::simple(id)}),
+        };
+
+        let auto_returns: Option<futures::future::Pending<_>> = None;
+        let r = block_on(rh.handle(Default::default(), auto_returns));
+        assert!(r.is_err());
+
+        let lines = super::super::test_logger::info_lines(id);
+        assert_eq!(lines.len(), 1, "{:?}", lines);
+        assert!(
+            lines[0].starts_with("response endpoint=where-err "),
+            "{:?}",
+            lines
+        );
+        assert!(lines[0].contains(" status=200 rtt="), "{:?}", lines);
+        assert!(lines[0].contains(" error="), "{:?}", lines);
     }
 }

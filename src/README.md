@@ -59,6 +59,13 @@ C:\vcpkg> set VCPKGRS_DYNAMIC=1 (or simply set it as your environment variable)
   - Updated the yanked `serde`, `serde_core`, `serde_derive`, `pin-project-lite` and `yoke-derive` crates
   - Updated `env_logger` from 0.11.11 to 0.11.13, which moves it to `jiff` 1, so only one version of `jiff` is built
   - Replaced `chrono`, which is unmaintained ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)), with `jiff` for the test start and end times in the stats output. `json_env_logger` still depends on `chrono` until [PERF-4621](https://github.com/FamilySearch/pewpew/pull/466) removes it.
+- [PERF-4621 Replace json_env_logger with structured-logger](https://github.com/FamilySearch/pewpew/pull/466)
+  - Replaced the unmaintained `json_env_logger` (last published in 2020) with `structured-logger` for the `-f json` output formats of `run` and `try`. This also drops `env_logger` 0.7.1 and `kv-log-macro` from the dependency tree.
+  - **Behavior change**: when `RUST_LOG` is unset, every output format now logs at `warn` instead of `error`.
+  - **Behavior change**: the JSON log lines on stderr changed shape. `level` and `msg` are unchanged, but `ts` (an ISO-8601 string) is replaced by `timestamp` (epoch milliseconds), every line gains a `target`, and `warn` and `error` lines also gain `module`, `file` and `line`. Anything that searches or parses these lines by key, such as a Splunk search on `ts`, needs updating.
+  - Panics in JSON mode are now logged as valid JSON (`msg`, `thread` and `location`, plus `backtrace` when `RUST_BACKTRACE` is set). The old `thread` and `location` values were not quoted, so the line could not be parsed.
+  - `RUST_LOG` module directives, such as `RUST_LOG=pewpew=debug,hyper=off`, still work in JSON mode. `structured-logger` only supports a single global level, so `RUST_LOG` is applied with `env_filter`, the filter `env_logger` uses.
+  - `info` now logs one line for each request sent and one for its outcome: the response with its status and rtt, or the failure (timeout, connection error, etc.) with the elapsed time. The per-event channel logging and the full request and response details (headers, body, tags) moved to `debug`.
 
 ### v0.5.15
 - [Bump slab from 0.4.10 to 0.4.11](https://github.com/FamilySearch/pewpew/pull/327)

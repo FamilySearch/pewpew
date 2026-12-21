@@ -17,10 +17,13 @@ impl log::Log for CaptureLogger {
 
     fn log(&self, record: &log::Record<'_>) {
         if self.enabled(record.metadata()) {
+            // Format before taking the lock: a lazily rendered tag can log a warn while it is formatted, which
+            // re-enters this logger
+            let line = record.args().to_string();
             LINES
                 .lock()
                 .expect("log capture lock poisoned")
-                .push((record.level(), record.args().to_string()));
+                .push((record.level(), line));
         }
     }
 

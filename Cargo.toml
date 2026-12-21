@@ -56,7 +56,7 @@ zip_all = { path = "./lib/zip_all" }
 # Update those links when either major version changes here.
 log = { version = "0.4", features = ["kv"] }
 env_logger = "0.11"
-# Applies RUST_LOG to structured-logger the same way env_logger does (Error default, module directives)
+# Applies RUST_LOG to structured-logger the same way env_logger does (Warn default, module directives)
 env_filter = "2"
 structured-logger = "1"
 # https://github.com/sfackler/rust-openssl/issues/1021#issuecomment-605602642

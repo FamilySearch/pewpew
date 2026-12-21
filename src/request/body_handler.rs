@@ -78,7 +78,9 @@ impl BodyHandler {
         let tags = Arc::new(tags);
         self.provider_delays.log(&tags, &stats_tx);
         let log_tags = tags.clone();
-        // Errors found while sending to the provides, reported on the INFO outcome line
+        // Errors found while sending to the provides, reported on the INFO outcome line. Only collected when INFO is
+        // on, so the error path does not format them otherwise
+        let info_enabled = log::log_enabled!(log::Level::Info);
         let mut outcome_errors: Vec<String> = Vec::new();
 
         let send_response_stat = move |kind, rtt| {
@@ -125,7 +127,9 @@ impl BodyHandler {
             futures.push(f.map(|_| Ok(())).a().b3());
         }
         if let Some(e) = error_result {
-            outcome_errors.push(e.to_string());
+            if info_enabled {
+                outcome_errors.push(e.to_string());
+            }
             let kind = stats::StatKind::RecoverableError(e);
             futures.push(send_response_stat(kind, None).a3());
         } else {
@@ -140,7 +144,9 @@ impl BodyHandler {
                     Ok(v) => v.map(|v| v.map_err(Into::into)),
                     Err(e) => {
                         let r = RecoverableError::ExecutingExpression(e);
-                        outcome_errors.push(r.to_string());
+                        if info_enabled {
+                            outcome_errors.push(r.to_string());
+                        }
                         let kind = stats::StatKind::RecoverableError(r);
                         futures.push(send_response_stat(kind, None).a3());
                         continue;
@@ -155,13 +161,20 @@ impl BodyHandler {
                         );
                         let tx = o.tx.clone();
                         let provides_tags = log_tags.clone();
+                        // Loggers are always `send: block`, so name which kind of select failed
+                        let target = if o.tx.is_logger() {
+                            "logger"
+                        } else {
+                            "provides"
+                        };
                         let f = BlockSender::new(iter, tx).into_future().map(move |r| {
                             // A blocked send finishes after the outcome line was logged, so its error gets a line
                             // of its own. It is not sent to stats
                             if let Err(e) = r {
                                 info!(
-                                    "response {} provides error={}",
+                                    "response {} {} error={}",
                                     EndpointTags(&provides_tags),
+                                    target,
                                     e
                                 );
                             }
@@ -182,7 +195,9 @@ impl BodyHandler {
                             let v = match v {
                                 Ok(v) => v,
                                 Err(r) => {
-                                    outcome_errors.push(r.to_string());
+                                    if info_enabled {
+                                        outcome_errors.push(r.to_string());
+                                    }
                                     let kind = stats::StatKind::RecoverableError(r);
                                     futures.push(send_response_stat(kind, None).a3());
                                     break;
@@ -202,7 +217,9 @@ impl BodyHandler {
                             let v = match v {
                                 Ok(v) => v,
                                 Err(r) => {
-                                    outcome_errors.push(r.to_string());
+                                    if info_enabled {
+                                        outcome_errors.push(r.to_string());
+                                    }
                                     let kind = stats::StatKind::RecoverableError(r);
                                     futures.push(send_response_stat(kind, None).a3());
                                     break;

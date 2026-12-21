@@ -4,7 +4,7 @@ use concurrent_queue::ConcurrentQueue;
 use event_listener::{Event, EventListener};
 use futures::{sink::Sink, Stream};
 use hash_set::HashSet;
-use log::{debug, info};
+use log::debug;
 use serde::Serialize;
 
 use std::{
@@ -93,7 +93,7 @@ impl<T: Serialize> Channel<T> {
             .as_ref()
             .map(|s| s.insert(&item))
             .unwrap_or(true);
-        info!("Channel::send: {}, should_send: {}", self.name, should_send);
+        debug!("Channel::send: {}, should_send: {}", self.name, should_send);
         debug!(
             "Channel::send: {}, item: {:?}",
             self.name,
@@ -117,7 +117,7 @@ impl<T: Serialize> Channel<T> {
             serde_json::to_string(&item)
         );
         if let Some(item) = &item {
-            info!("Channel::recv: {}, item received", self.name);
+            debug!("Channel::recv: {}, item received", self.name);
             // if this is a unique channel, remove this item from the set
             // TODO: Make unique an enum with false, true, and forever/always (doesn't remove from hashset)
             if let Some(set) = &self.unique {
@@ -156,7 +156,7 @@ impl<T: Serialize> Channel<T> {
             }
         } else {
             // if there's no message in the queue, notify an OnDemand
-            info!(
+            debug!(
                 "Channel::recv: {} provider empty, notify_on_demand(), on_demand receivers: {}",
                 self.name,
                 self.on_demand_count()
@@ -312,18 +312,18 @@ impl<T: Serialize> Sender<T> {
     /// exceeded it's soft limit
     pub fn try_send(&self, item: T) -> SendState<T> {
         if self.no_receivers() {
-            info!(
+            debug!(
                 "No receivers on channel {}, length: {}",
                 self.name(),
                 self.len()
             );
             SendState::Closed(item)
         } else if self.channel.len() < self.channel.limit() {
-            info!("sending to channel {}, length: {}", self.name(), self.len());
+            debug!("sending to channel {}, length: {}", self.name(), self.len());
             self.force_send(item);
             SendState::Success
         } else if self.no_receivers() {
-            info!(
+            debug!(
                 "No receivers on channel {}, length: {}",
                 self.name(),
                 self.len()
@@ -346,7 +346,7 @@ impl<T: Serialize> Clone for Sender<T> {
     fn clone(&self) -> Self {
         let count = self.channel.increment_sender_count();
         let on_demand_count = self.channel.on_demand_count();
-        info!(
+        debug!(
             "Sender::Clone channel {}, new count: {}, on_demand_count: {}",
             self.name(),
             count,
@@ -365,14 +365,14 @@ impl<T: Serialize> Drop for Sender<T> {
     fn drop(&mut self) {
         let count = self.channel.decrement_sender_count();
         let on_demand_count = self.channel.on_demand_count();
-        info!(
+        debug!(
             "Sender::Drop channel {}, new count: {}, on_demand_count: {}",
             self.name(),
             count,
             on_demand_count
         );
         if count == 0 {
-            info!("Sender::Drop channel {}, notify_all_receivers", self.name());
+            debug!("Sender::Drop channel {}, notify_all_receivers", self.name());
             self.channel.notify_all_receivers();
         }
     }
@@ -700,7 +700,7 @@ impl<T: Serialize> Stream for Receiver<T> {
 
 /// entry point for creating a channel
 pub fn channel<T: Serialize>(limit: Limit, unique: bool, name: &str) -> (Sender<T>, Receiver<T>) {
-    info!(
+    debug!(
         "Creating channel {}, limit: {:?}, unique: {}",
         name, limit, unique
     );
@@ -729,7 +729,7 @@ pub struct OnDemandReceiver<T: Serialize> {
 impl<T: Serialize> Clone for OnDemandReceiver<T> {
     fn clone(&self) -> Self {
         let on_demand_count = self.channel.increment_on_demand_count();
-        info!(
+        debug!(
             "OnDemandReceiver:clone {}, on_demand_count: {}",
             self.channel.name, on_demand_count
         );
@@ -745,7 +745,7 @@ impl<T: Serialize> Clone for OnDemandReceiver<T> {
 impl<T: Serialize> Drop for OnDemandReceiver<T> {
     fn drop(&mut self) {
         let on_demand_count = self.channel.decrement_on_demand_count();
-        info!(
+        debug!(
             "OnDemandReceiver:Drop {}, on_demand_count: {}",
             self.channel.name, on_demand_count
         );
@@ -759,7 +759,7 @@ impl<T: Serialize + Send + 'static> Stream for OnDemandReceiver<T> {
         debug!("OnDemandReceiver::poll_next {}", self.channel.name);
         // end the stream if there are no more receivers
         if self.channel.receiver_count() == 0 {
-            info!(
+            debug!(
                 "OnDemandReceiver::poll_next {} receiver_count: 0, length: {}",
                 self.channel.name,
                 self.channel.len()
@@ -775,7 +775,7 @@ impl<T: Serialize + Send + 'static> Stream for OnDemandReceiver<T> {
         // If there's no listener (happens for cloned instances like with --watch),
         // create one now. Don't return yet - we'll poll it below
         if self.listener.is_none() {
-            info!(
+            debug!(
                 "OnDemandReceiver::poll_next {} creating listener (cloned instance)",
                 self.channel.name
             );
@@ -794,7 +794,7 @@ impl<T: Serialize + Send + 'static> Stream for OnDemandReceiver<T> {
         );
         if ret.is_ready() {
             // Create a new listener to wait for the next "need"
-            info!(
+            debug!(
                 "OnDemandReceiver::poll_next {} on_demand_listen() ret.is_ready()",
                 self.channel.name
             );
@@ -806,7 +806,7 @@ impl<T: Serialize + Send + 'static> Stream for OnDemandReceiver<T> {
 
 impl<T: Serialize + Send + 'static> OnDemandReceiver<T> {
     pub fn new(demander: &Receiver<T>) -> Self {
-        info!(
+        debug!(
             "OnDemandReceiver:new {}, sender_count: {}, receiver_count: {}",
             demander.channel.name,
             demander.channel.sender_count(),

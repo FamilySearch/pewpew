@@ -26,7 +26,7 @@ clap = { version = "4", features = ["derive", "cargo", "std", "help", "usage", "
 config.workspace = true
 csv = "1"
 ctrlc = "3"
-chrono = "0.4"
+jiff = "1"
 ether.workspace = true
 for_each_parallel = { path = "./lib/for_each_parallel" }
 futures.workspace = true
@@ -53,10 +53,13 @@ tokio-stream = { version = "0.1", features = ["sync", "time"] }
 url.workspace = true
 yansi = "1"
 zip_all.workspace = true
-# https://github.com/softprops/json-env-logger/issues/6
-log = { workspace = true, features = ["kv_unstable_std"] }
+# guide/src/cli.md links the docs.rs pages for log and env_logger by major version (log/0.4, env_logger/0.11).
+# Update those links when either major version changes here.
+log = { workspace = true, features = ["kv"] }
 env_logger.workspace = true
-json_env_logger = { version = "0.1", features = ["iso-timestamps"] }
+# Applies RUST_LOG to structured-logger the same way env_logger does (Warn default, module directives)
+env_filter = "2"
+structured-logger = "1"
 # https://github.com/sfackler/rust-openssl/issues/1021#issuecomment-605602642
 openssl = { version = "0.10", features = ["vendored"] }
 
@@ -122,7 +125,7 @@ rand = "0.10"
 regex = "1"
 serde = "1.0.163"
 serde_json = "1.0.104"
-serde_yaml = "0.9.25"
+serde_yaml = { package = "yaml_serde", version = "0.10" }
 thiserror = "2"
 tokio = "1"
 url = "2"

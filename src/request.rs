@@ -2,6 +2,8 @@
 mod body_handler;
 mod request_maker;
 mod response_handler;
+#[cfg(test)]
+mod test_logger;
 
 use self::body_handler::BodyHandler;
 use self::request_maker::RequestMaker;
@@ -54,6 +56,7 @@ use config::{
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
+    fmt,
     future::Future,
     iter,
     num::NonZeroUsize,
@@ -219,6 +222,71 @@ pub struct BuilderContext {
     pub loggers: BTreeMap<Arc<str>, providers::Logger>,
     // channel that receives and aggregates stats for the test
     pub stats_tx: StatsTx,
+}
+
+/// Identifies the endpoint in the INFO request and outcome log lines: `endpoint=<_id> <method> <url>`, using the
+/// endpoint's evaluated tags. Formatting only happens when the log line is enabled.
+struct EndpointTags<'a>(&'a BTreeMap<Arc<str>, String>);
+
+impl fmt::Display for EndpointTags<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let tag = |key: &str| self.0.get(key).map(String::as_str).unwrap_or("");
+        write!(
+            f,
+            "endpoint={} {} {}",
+            tag("_id"),
+            tag("method"),
+            tag("url")
+        )
+    }
+}
+
+/// One tag that has not been evaluated yet. It is only evaluated if the log line is enabled, so the hot path does
+/// no extra work when the level is off.
+struct TemplateTag<'a>(
+    &'a BTreeMap<Arc<str>, Template<String, Regular, True>>,
+    &'static str,
+    &'a json::Value,
+);
+
+impl fmt::Display for TemplateTag<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self
+            .0
+            .get(self.1)
+            .map(|t| t.evaluate(Cow::Borrowed(self.2)))
+        {
+            Some(Ok(value)) => f.write_str(&value),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Like [`EndpointTags`] for tags that have not been evaluated yet.
+struct EndpointTemplateTags<'a>(
+    &'a BTreeMap<Arc<str>, Template<String, Regular, True>>,
+    &'a json::Value,
+);
+
+impl fmt::Display for EndpointTemplateTags<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "endpoint={} {} {}",
+            TemplateTag(self.0, "_id", self.1),
+            TemplateTag(self.0, "method", self.1),
+            TemplateTag(self.0, "url", self.1)
+        )
+    }
+}
+
+/// Formats a duration in microseconds as milliseconds for the INFO log lines.
+struct Millis(u64);
+
+impl fmt::Display for Millis {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:.2}ms", self.0 as f64 / 1000.0)
+    }
 }
 
 pub struct EndpointBuilder {

@@ -5,7 +5,6 @@ use crate::TestEndReason;
 use crate::{RunConfig, RunOutputFormat};
 
 use channel::ChannelStatsReader;
-use chrono::{DateTime, Duration as ChronoDuration, Local, Utc};
 use config::templating::True;
 use ether::Either;
 use futures::{
@@ -15,6 +14,7 @@ use futures::{
     stream, FutureExt, StreamExt,
 };
 use hdrhistogram::Histogram;
+use jiff::{tz::TimeZone, Timestamp, ZonedDateTime};
 use log::debug;
 use serde::{Deserialize, Serialize};
 use serde_json as json;
@@ -568,28 +568,22 @@ fn get_epoch() -> u64 {
 
 // create a pretty string representing the difference between two epochs
 fn create_date_diff(start: u64, end: u64) -> String {
-    // TimeZone::from_utc_datetime() or DateTime::from_naive_utc_and_offset
-    let start = DateTime::<Utc>::from_naive_utc_and_offset(
-        DateTime::<Utc>::from_timestamp(start as i64, 0)
-            .unwrap()
-            .naive_utc(),
-        Utc,
-    )
-    .with_timezone(&Local);
-    let end = DateTime::<Utc>::from_naive_utc_and_offset(
-        DateTime::<Utc>::from_timestamp((end) as i64, 0)
-            .unwrap()
-            .naive_utc(),
-        Utc,
-    )
-    .with_timezone(&Local);
+    let start = epoch_to_local(start);
+    let end = epoch_to_local(end);
     let fmt2 = "%T %-e-%b-%Y";
-    let fmt = if start.date_naive() == end.date_naive() {
+    let fmt = if start.date() == end.date() {
         "%T"
     } else {
         fmt2
     };
-    format!("{} to {}", start.format(fmt), end.format(fmt2))
+    format!("{} to {}", start.strftime(fmt), end.strftime(fmt2))
+}
+
+// convert a unix epoch in seconds to the local time zone
+fn epoch_to_local(epoch: u64) -> ZonedDateTime {
+    Timestamp::from_second(epoch as i64)
+        .expect("epoch should be in jiff's supported range")
+        .to_zoned_datetime(TimeZone::system())
 }
 
 #[derive(Debug)]
@@ -634,11 +628,10 @@ fn duration_till_end_to_pretty_string(duration: Duration) -> String {
 }
 
 fn duration_to_pretty_short_form(duration: Duration) -> Option<String> {
-    ChronoDuration::from_std(duration).ok().map(|duration| {
-        let now = Local::now();
-        let end = now + duration;
-        format!("around {}", end.format("%T %-e-%b-%Y"))
-    })
+    ZonedDateTime::now()
+        .checked_add(duration)
+        .ok()
+        .map(|end| format!("around {}", end.strftime("%T %-e-%b-%Y")))
 }
 
 fn duration_to_pretty_long_form(duration: Duration) -> String {
@@ -919,5 +912,17 @@ mod tests {
 
         let expect = r#"00:00:00 1-Jan-2024 to 23:59:59 31-Dec-2024"#;
         assert_eq!(create_date_diff(1704067200, 1735689599), expect);
+
+        // On the same day the start only shows the time
+        let expect = r#"17:48:48 to 17:49:48 1-Jun-2024"#;
+        assert_eq!(create_date_diff(1717264128, 1717264188), expect);
+    }
+
+    #[test]
+    fn duration_to_pretty_short_form_works() {
+        let short = duration_to_pretty_short_form(Duration::from_secs(60)).unwrap();
+        assert!(short.starts_with("around "), "{}", short);
+        // A duration past the end of the supported calendar has no end time
+        assert_eq!(duration_to_pretty_short_form(Duration::MAX), None);
     }
 }

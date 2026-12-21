@@ -918,32 +918,109 @@ export function error5xxChart (el: HTMLCanvasElement, allEndpoints: [string, Dat
   }) as any as Chart;
 }
 
+/** Lowest HTTP status code counted on the "All Errors" chart (4xx client and 5xx server errors). */
+const MIN_ERROR_STATUS = 400;
+
+/**
+ * Whether a `statusCounts` key is an HTTP error status (>= 400).
+ * Keys are strings from the results file. Anything that is not a whole number
+ * (empty, "abc", "4xx", "404.5") is not treated as an HTTP error.
+ */
+export function isErrorStatus (status: string): boolean {
+  if (!/^\d+$/.test(status)) {
+    return false;
+  }
+  return Number(status) >= MIN_ERROR_STATUS;
+}
+
+/**
+ * Request failures from pewpew's `testErrors` that the "All Errors" chart plots, as
+ * [message prefix, series name]. The prefixes must match the `Display` impl for
+ * `RecoverableError` in pewpew's src/error.rs:
+ *   BodyErr(e) => "body error: {e}"
+ *   ConnectionErr(_, e) => "connection error: `{e}`"
+ * Left out on purpose: ProviderDelay ("endpoint was delayed waiting for provider ...") is a
+ * throttling warning, not a failed request, and ExecutingExpression is a config/script error.
+ * Timeouts never reach `testErrors`; src/stats.rs counts them in `requestTimeouts` instead.
+ */
+const REQUEST_FAILURE_PREFIXES = [
+  ["connection error: ", "Connection errors"],
+  ["body error: ", "Body errors"]
+] as const;
+
+/** Series name for a kind of request failure on the "All Errors" chart. */
+export type RequestFailureKind = typeof REQUEST_FAILURE_PREFIXES[number][1];
+
+/** Series name on the "All Errors" chart for request timeouts, from `requestTimeouts`. */
+export const TIMEOUTS_SERIES = "Timeouts";
+
+/**
+ * The kind of request failure a `testErrors` message is, or undefined when it should not be
+ * plotted as an error (provider delays, expression errors, anything unrecognized).
+ */
+export function requestFailureKind (testError: string): RequestFailureKind | undefined {
+  return REQUEST_FAILURE_PREFIXES.find(([prefix]) => testError.startsWith(prefix))?.[1];
+}
+
+/** Total `testErrors` count of one kind of request failure in a data point. Older results files may have no `testErrors`. */
+export function requestFailureCount (dp: DataPoint, kind: RequestFailureKind): number {
+  let count = 0;
+  for (const [testError, errorCount] of Object.entries(dp.testErrors || {})) {
+    if (requestFailureKind(testError) === kind) {
+      count += errorCount;
+    }
+  }
+  return count;
+}
+
 export function allErrorsChart (el: HTMLCanvasElement, allEndpoints: [string, DataPoint[]][]): Chart {
   Chart.getChart(el)?.destroy();
-  // Build datasets - one for each status code + endpoint combination
+  // Build datasets - one per endpoint for each error status code and kind of request failure
   const datasets: any[] = [];
   let colorIndex = 0;
 
   for (const [endpointLabel, dataPoints] of allEndpoints) {
-    // Collect all unique non-200 status codes for this endpoint
+    // Find which error (>= 400) status codes and request failures this endpoint has
     const statusCodesSet = new Set<string>();
+    const failureKinds = new Set<RequestFailureKind>();
+    let hasTimeouts = false;
     for (const dp of dataPoints) {
       for (const status of Object.keys(dp.statusCounts)) {
-        if (status !== "200") {
+        if (isErrorStatus(status)) {
           statusCodesSet.add(status);
         }
       }
+      for (const testError of Object.keys(dp.testErrors || {})) {
+        const kind = requestFailureKind(testError);
+        if (kind) {
+          failureKinds.add(kind);
+        }
+      }
+      if (dp.requestTimeouts > 0) {
+        hasTimeouts = true;
+      }
     }
 
-    // Create a dataset for each status code
+    // One series per error status code, then one per kind of request failure
+    const series: [string, (dp: DataPoint) => number][] = [];
     for (const statusCode of Array.from(statusCodesSet).sort()) {
-      const data = dataPoints.map(dp => {
-        const count = dp.statusCounts[statusCode] || 0;
-        return { x: dp.time, y: count };
-      });
+      series.push([statusCode, (dp) => dp.statusCounts[statusCode] || 0]);
+    }
+    for (const [, kind] of REQUEST_FAILURE_PREFIXES) {
+      if (failureKinds.has(kind)) {
+        series.push([kind, (dp) => requestFailureCount(dp, kind)]);
+      }
+    }
+    if (hasTimeouts) {
+      series.push([TIMEOUTS_SERIES, (dp) => dp.requestTimeouts]);
+    }
+
+    // Create a dataset for each series
+    for (const [seriesName, countAt] of series) {
+      const data = dataPoints.map(dp => ({ x: dp.time, y: countAt(dp) }));
 
       datasets.push({
-        label: `${statusCode} ${endpointLabel}`,
+        label: `${seriesName} ${endpointLabel}`,
         data,
         ...paint(errorColors, colorIndex, "DD"),
         fill: "origin",

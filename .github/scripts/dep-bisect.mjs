@@ -83,8 +83,9 @@
 //
 // Copied from fs-eng/perfqa-update's .github/scripts/dep-bisect.mjs
 // (fs-eng/perfqa-update#33: PERF-4677, PERF-4759, PERF-4728, the lockfile
-// repair of PERF-4829, and the exact-pin revert and pin groups of
-// PERF-5018/PERF-4830). Identical below this header, as is
+// repair of PERF-4829, the exact-pin revert and pin groups of
+// PERF-5018/PERF-4830, and fs-eng/perfqa-update#34: the coupling groups of
+// PERF-4830). Identical below this header, as is
 // FamilySearch/active-monitoring's copy: keep it that way, so a fix ports by copying.
 // The curation paths are inert here (this repo installs from
 // registry.npmjs.org) but stay.
@@ -252,9 +253,158 @@ export function deltaNames (delta) {
 }
 
 // The first half rounds down, so a single name lands in the second half.
-export function splitIntoTwo (names) {
-  const half = Math.floor(names.length / 2);
-  return [names.slice(0, half), names.slice(half)];
+//
+// With a ledger, the cut falls between coupling groups (couplingGroups), never
+// through one: npm cannot move a member without the rest, so a half holding
+// part of a group moves nothing for that part - held not-reproducible - and
+// the half holding the rest cannot be repaired against it (PERF-4830). Names
+// stay in their order; the first half takes whole groups up to half the
+// names, and at least one. A subset that is one group already is returned
+// whole, registered as a pin group so its caller settles it as one unit.
+export function splitIntoTwo (names, ledger = null) {
+  if (ledger === null || ledger.unitOf.size === 0) {
+    const half = Math.floor(names.length / 2);
+    return [names.slice(0, half), names.slice(half)];
+  }
+  const units = [];
+  const index = new Map();
+  for (const name of names) {
+    const unit = ledger.unitOf.get(name) ?? name;
+    if (!index.has(unit)) { index.set(unit, units.length); units.push([]); }
+    units[index.get(unit)].push(name);
+  }
+  if (units.length === 1) {
+    registerUnit(ledger, names);
+    return [names];
+  }
+  const target = Math.floor(names.length / 2);
+  let cut = 1;
+  let taken = units[0].length;
+  while (cut < units.length - 1 && taken + units[cut].length <= target) { taken += units[cut].length; cut++; }
+  return [units.slice(0, cut).flat(), units.slice(cut).flat()];
+}
+
+// The changed names npm can only move together (PERF-4830). B goes with A when
+// B cannot move without A, which is when npm will not make B's move on its
+// own: the base's A declares a range for B that the head's B does not meet
+// (an exact pin both ways, as vitest and @vitest/coverage-v8 or the @tiptap
+// family pinning @tiptap/core; a package pinning its platform binaries, as
+// next and @next/swc-*; or a B the PR removed), or B is new in the head and
+// there only for the head's A. A trial of B alone would move nothing for it
+// and hold it not-reproducible, and every later trial of A would fail its
+// repair against that hold (ppaas-controller#559). The other direction - the
+// head's A needs a newer B its base range also admits - is no coupling: B
+// can be tried alone, and `npm update A` pulls B along. An edge already unmet
+// on its own side is one npm lives with, and couples nothing. Returns the
+// connected components, each sorted, singletons included; a chain links
+// names that need not move together, and a group that fails is held whole.
+export function couplingGroups (basePackages, headPackages, names) {
+  const wanted = new Set(names);
+  const root = new Map(names.map((name) => [name, name]));
+  const find = (name) => {
+    let at = name;
+    while (root.get(at) !== at) { root.set(at, root.get(root.get(at))); at = root.get(at); }
+    return at;
+  };
+  const union = (a, b) => {
+    const [ra, rb] = [find(a), find(b)];
+    if (ra !== rb) { root.set(byCodepoint(ra, rb) < 0 ? rb : ra, byCodepoint(ra, rb) < 0 ? ra : rb); }
+  };
+  const pins = (key, entry) => {
+    const name = key.split("node_modules/").at(-1);
+    if (isPackageRoot(key) || !isRealEntry(entry) || !wanted.has(name)) { return []; }
+    return dependencyNames(key, entry).filter((dep) => dep !== name && wanted.has(dep)).map((dep) => ({ name, dep, range: declaredRange(key, entry, dep) }));
+  };
+  // The base's A pins B where the head's B no longer meets it, or B is gone.
+  for (const [key, entry] of Object.entries(basePackages)) {
+    for (const { name, dep, range } of pins(key, entry)) {
+      if (fitsRange(basePackages, resolveIn(basePackages, key, dep), range) !== true) { continue; }
+      const there = resolveIn(headPackages, key, dep);
+      if (there === null ? edgeKind(key, entry, dep)?.optional !== true : fitsRange(headPackages, there, range) === false) { union(name, dep); }
+    }
+  }
+  // B is new in the head and there for the head's A.
+  for (const [key, entry] of Object.entries(headPackages)) {
+    for (const { name, dep, range } of pins(key, entry)) {
+      if (edgeKind(key, entry, dep)?.optional === true) { continue; }
+      if (fitsRange(headPackages, resolveIn(headPackages, key, dep), range) !== true) { continue; }
+      if (resolveIn(basePackages, key, dep) === null) { union(name, dep); }
+    }
+  }
+  const groups = new Map();
+  for (const name of names) { groups.set(find(name), [...(groups.get(find(name)) ?? []), name]); }
+  return [...groups.values()].map((group) => uniqueSorted(group));
+}
+
+// The one-way needs couplingGroups leaves apart: A needs B when the head's A
+// declares a range for B that the base's B does not meet, so B can move
+// without A but A cannot move without B (`npm update A` pulls B along). Kept
+// so that once B is held or convicted at its baseline version, every A that
+// needs it is settled without a trial (holdStranded) - otherwise each one
+// fails its repair in a trial of its own, and a hub like @aws-sdk/core with
+// twenty dependents spends the budget on them. Name -> sorted names.
+export function oneWayNeeds (basePackages, headPackages, names) {
+  const wanted = new Set(names);
+  const needs = new Map();
+  for (const [key, entry] of Object.entries(headPackages)) {
+    const name = key.split("node_modules/").at(-1);
+    if (isPackageRoot(key) || !isRealEntry(entry) || !wanted.has(name)) { continue; }
+    for (const dep of dependencyNames(key, entry)) {
+      if (dep === name || !wanted.has(dep)) { continue; }
+      const range = declaredRange(key, entry, dep);
+      if (fitsRange(headPackages, resolveIn(headPackages, key, dep), range) !== true) { continue; }
+      const before = resolveIn(basePackages, key, dep);
+      if (before !== null && fitsRange(basePackages, before, range) === false) {
+        needs.set(name, uniqueSorted([...(needs.get(name) ?? []), dep]));
+      }
+    }
+  }
+  return needs;
+}
+
+// Before a trial: a name whose new version needs (oneWayNeeds) another name now
+// convicted, or held at its baseline for good, cannot move, so it is held as
+// lockfile-unrepairable without spending a trial to find that out - and with
+// it the rest of its unit, when the subset is a pin group, since those move
+// only together. Returns what is left to try. A hold the pin-partner take-back
+// may still undo (PIN_PARTNER_REASONS: the name only could not be tried alone)
+// is not for good, unless it is one of these, whose cause is not going away;
+// and these are never taken back (pinPartners).
+export function holdStranded (ledger, subset) {
+  const settledAtBase = (name) => ledger.culprits.find((entry) => entry.name === name)
+    ?? ledger.held_back.find((entry) => entry.name === name && (!PIN_PARTNER_REASONS.has(entry.reason) || ledger.stranded.has(name)));
+  const blocks = new Map();
+  for (const name of subset) {
+    const blocker = (ledger.needs.get(name) ?? []).map(settledAtBase).find((entry) => entry !== undefined);
+    if (blocker !== undefined) { blocks.set(name, blocker); }
+  }
+  if (blocks.size === 0) { return subset; }
+  // Each stranded name -> the blocked name it is stranded through: itself, or
+  // the member of its unit that is blocked. Its whole unit goes with it, in
+  // this subset or not, even when the subset holds other units too - pulling
+  // only the blocked name out would leave partners that cannot move without
+  // it, the split this exists to prevent (PERF-4830).
+  const follows = new Map([...blocks.keys()].map((name) => [name, name]));
+  const [first] = blocks.keys();
+  if (subset.length > 1 && ledger.pinGroups.has(subset.join(","))) {
+    for (const name of subset) { if (!follows.has(name)) { follows.set(name, first); } }
+  }
+  for (const name of blocks.keys()) {
+    for (const member of ledger.unitOf.get(name)?.split(",") ?? []) {
+      if (!follows.has(member) && !isTerminal(ledger, member)) { follows.set(member, name); }
+    }
+  }
+  const stranded = [...follows.keys()];
+  for (const name of stranded) {
+    ledger.stranded.add(name);
+    const why = follows.get(name);
+    const by = blocks.get(why);
+    const reason = ledger.culprits.includes(by) ? "convicted" : `held back: ${by.reason}`;
+    const via = why === name ? "" : `, and it moves only together with ${why}, which does`;
+    hold(ledger, name, "lockfile-unrepairable", `its new version needs ${by.name}'s new version${via}, and ${by.name} stays at baseline (${reason}), so it cannot move`);
+  }
+  log(`dep-bisect: held without a trial, needing a package held at baseline: ${stranded.join(", ")}`);
+  return subset.filter((name) => !follows.has(name));
 }
 
 // Paths `git status --porcelain` lists, other than the lockfile itself. -uall
@@ -321,7 +471,7 @@ export function newRangeViolations (current, atBaseline) {
 // accepted/culprits/held_back/trials are the report's buckets; queue is the
 // FIFO of subsets (arrays of names) still to try.
 export function newLedger (changed) {
-  return { changed, accepted: [], culprits: [], held_back: [], trials: [], queue: [], timedOutOnce: new Set(), failedWithCoMovers: new Map(), isolationRetried: new Set(), failedDeltas: new Set(), retrying: new Map(), pinGroups: new Set(), pinRetried: new Set(), pinGroupInstallRetried: new Set() };
+  return { changed, accepted: [], culprits: [], held_back: [], trials: [], queue: [], timedOutOnce: new Set(), failedWithCoMovers: new Map(), isolationRetried: new Set(), failedDeltas: new Set(), retrying: new Map(), pinGroups: new Set(), unitOf: new Map(), needs: new Map(), stranded: new Set(), pinRetried: new Set(), pinGroupInstallRetried: new Set() };
 }
 
 export function isTerminal (ledger, name) {
@@ -358,6 +508,34 @@ export function queuePush (ledger, subset) {
 // only run the same trial twice.
 export function queueAlone (ledger, name) {
   if (!ledger.queue.some((queued) => queued.length === 1 && queued[0] === name)) { ledger.queue.push([name]); }
+}
+
+// Names npm can only move together, made one unit: a pin group, so a failure
+// settles them as one, and each member's unitOf, so no later split cuts
+// through them (PERF-4830). A unit only ever grows: registering what is left
+// of one (its other members settled) keeps the whole as each member's unitOf,
+// so a settled member a take-back later reopens still shares its partners'
+// unit rather than one the rest no longer point at.
+export function registerUnit (ledger, names) {
+  const key = names.join(",");
+  ledger.pinGroups.add(key);
+  for (const name of names) {
+    const current = ledger.unitOf.get(name)?.split(",");
+    if (current === undefined || !names.every((other) => current.includes(other))) { ledger.unitOf.set(name, key); }
+  }
+}
+
+// queueAlone for a name that may belong to a unit: it goes with the rest of
+// its unit not yet settled, as one subset, since a member npm cannot move
+// alone would move nothing for it in a trial of its own and be held
+// not-reproducible - the loss ppaas-controller#559 had (PERF-4830). Not
+// queued twice.
+export function queueUnit (ledger, name) {
+  const unit = ledger.unitOf.get(name);
+  const members = unit === undefined ? [name] : unit.split(",").filter((member) => member === name || !isTerminal(ledger, member));
+  if (members.length === 1) { queueAlone(ledger, name); return; }
+  registerUnit(ledger, members);
+  if (!ledger.queue.some((queued) => queued.join(",") === members.join(","))) { ledger.queue.push(members); }
 }
 
 // The changed-set entry for a name, so a held_back record carries the versions
@@ -415,7 +593,7 @@ export function settleUpdateFailure (ledger, n, subset, kind, updateLog) {
   } else if (subset.length === 1 || group) {
     holdUnsettled(ledger, subset, "install-failed", logExcerpt(updateLog));
   } else {
-    for (const half of splitIntoTwo(subset)) { queuePush(ledger, half); }
+    for (const half of splitIntoTwo(subset, ledger)) { queuePush(ledger, half); }
   }
   recordTrial(ledger, n, subset, kind ?? "install-error");
 }
@@ -458,12 +636,12 @@ export function settleRepairFailure (ledger, n, subset, detail, edges = []) {
       ledger.retrying.set(name, entry);
     }
     const group = uniqueSorted([...subset, ...partners]);
-    ledger.pinGroups.add(group.join(","));
+    registerUnit(ledger, group);
     ledger.queue.push(group);
   } else if (unit) {
     holdUnsettled(ledger, subset, "lockfile-unrepairable", detail);
   } else {
-    for (const half of splitIntoTwo(subset)) { queuePush(ledger, half); }
+    for (const half of splitIntoTwo(subset, ledger)) { queuePush(ledger, half); }
   }
   recordTrial(ledger, n, subset, "lockfile-unrepairable");
 }
@@ -472,7 +650,7 @@ export function settleRepairFailure (ledger, n, subset, detail, edges = []) {
 // may be taken back to be tried with it (see settleRepairFailure).
 function pinPartners (ledger, subset, edges) {
   const targets = uniqueSorted(edges.map((edge) => edge.split(" -> ").at(-1)));
-  return targets.filter((name) => !subset.includes(name) && !ledger.pinRetried.has(name)
+  return targets.filter((name) => !subset.includes(name) && !ledger.pinRetried.has(name) && !ledger.stranded.has(name)
     && !ledger.culprits.some((entry) => entry.name === name) && !ledger.accepted.some((entry) => entry.name === name)
     && ledger.held_back.some((held) => held.name === name && PIN_PARTNER_REASONS.has(held.reason)));
 }
@@ -1502,8 +1680,8 @@ export function settleFail (ledger, n, subset, delta, validateLog) {
     if (untried.length > 0 && !ledger.isolationRetried.has(name)) {
       for (const other of untried) { tried.add(other); }
       ledger.failedWithCoMovers.set(name, tried);
-      for (const other of untried) { queueAlone(ledger, other); }
-      queueAlone(ledger, name);
+      for (const other of untried) { queueUnit(ledger, other); }
+      queueUnit(ledger, name);
     } else {
       // From the trial's delta: a name queued alone can be a transitive the
       // changed set never listed.
@@ -1520,10 +1698,10 @@ export function settleFail (ledger, n, subset, delta, validateLog) {
     // would only requeue it (audit fix moves all of it whichever half is
     // asked for). The requested names go one at a time instead, which the
     // single-name rule above settles.
-    for (const name of subset.filter((requested) => blamed.includes(requested))) { queueAlone(ledger, name); }
+    for (const name of subset.filter((requested) => blamed.includes(requested))) { queueUnit(ledger, name); }
   } else {
     ledger.failedDeltas.add(blamed.join(","));
-    for (const half of splitIntoTwo(blamed)) { queuePush(ledger, half); }
+    for (const half of splitIntoTwo(blamed, ledger)) { queuePush(ledger, half); }
   }
   recordTrial(ledger, n, subset, "fail", delta);
 }
@@ -1545,7 +1723,7 @@ function settlePinGroupFail (ledger, subset, group, coMovers, delta) {
   if (untried.length > 0) {
     for (const other of untried) { tried.add(other); }
     ledger.failedWithCoMovers.set(key, tried);
-    for (const other of untried) { queueAlone(ledger, other); }
+    for (const other of untried) { queueUnit(ledger, other); }
     ledger.queue.push(subset);
     return;
   }
@@ -1560,7 +1738,7 @@ function settlePinGroupFail (ledger, subset, group, coMovers, delta) {
     const before = prior?.reason === "not-isolatable" ? `; before that, ${prior.detail}` : "";
     ledger.held_back.push({
       ...changedEntry(delta, name), reason: "not-isolatable",
-      detail: `it and ${group.filter((other) => other !== name).join(", ")} each need the other's new version (an exact pin, or a range the accepted one falls outside), so they could only be tried together${along}; one of them breaks validation${before}`
+      detail: `coupling group: ${group.join(", ")} - npm moves these only together (one pins another exactly, or needs its new version through a range the other's baseline falls outside), so they could only be tried together${along}; one of them breaks validation${before}`
     });
   }
 }
@@ -1899,7 +2077,7 @@ function validate (ctx) {
 
 function trial (ctx, requested) {
   const { ledger } = ctx;
-  const subset = pruneSubset(ledger, requested);
+  const subset = holdStranded(ledger, pruneSubset(ledger, requested));
   if (subset.length === 0) { return; }
   ctx.trialN += 1;
   const n = ctx.trialN;
@@ -2059,7 +2237,9 @@ function run (ctx) {
   // Clear a curation block on the base before anything is compared against it.
   clearBlockedBaseline(ctx);
 
-  const changed = lockDelta(parseLock(ctx.headLock, `package-lock.json at ${ctx.baseRef}`), parseLock(fullLock, LOCKFILE));
+  const baseLock = parseLock(ctx.headLock, `package-lock.json at ${ctx.baseRef}`);
+  const prLock = parseLock(fullLock, LOCKFILE);
+  const changed = lockDelta(baseLock, prLock);
   ctx.ledger = newLedger(changed);
 
   if (changed.length === 0 && ctx.baselineCleared.length > 0) {
@@ -2117,7 +2297,18 @@ function run (ctx) {
   if (allNames.length === 1) {
     ctx.ledger.culprits.push(culpritEntry(changed, allNames[0], 0, "baseline is green and this is the only package that changed"));
   } else {
-    for (const half of splitIntoTwo(allNames)) { queuePush(ctx.ledger, half); }
+    // Seed by coupling group: each group npm can only move whole is a pin group
+    // from the first trial, so it is never split or settled a member at a time.
+    for (const group of couplingGroups(baseLock.packages, prLock.packages, allNames)) {
+      for (const name of group) { ctx.ledger.unitOf.set(name, group.join(",")); }
+      if (group.length > 1) {
+        registerUnit(ctx.ledger, group);
+        log(`dep-bisect: coupling group (npm moves these only together, so they are tried as one): ${group.join(", ")}`);
+      }
+    }
+    ctx.ledger.needs = oneWayNeeds(baseLock.packages, prLock.packages, allNames);
+    const ordered = [...allNames].sort((a, b) => byCodepoint(ctx.ledger.unitOf.get(a), ctx.ledger.unitOf.get(b)) || byCodepoint(a, b));
+    for (const half of splitIntoTwo(ordered, ctx.ledger)) { queuePush(ctx.ledger, half); }
   }
 
   let budgetExhausted = false;

@@ -26,7 +26,7 @@ use serde_json as json;
 
 use super::{
     body_template_as_hyper_body, response_handler::ResponseHandler, AutoReturn, BlockSender,
-    Outgoing, StatsTx, StreamItem, TemplateValues,
+    EndpointTags, EndpointTemplateTags, Millis, Outgoing, StatsTx, StreamItem, TemplateValues,
 };
 
 use std::{
@@ -206,7 +206,7 @@ impl RequestMaker {
                 headers.insert(CONTENT_LENGTH, content_length.into());
             }
             debug!("final headers={:?}", headers);
-            info!("RequestMaker::send_request method=\"{}\" url=\"{}\" request_headers={:?} tags={:?}", method, url.as_str(), headers, tags);
+            debug!("RequestMaker::send_request method=\"{}\" url=\"{}\" request_headers={:?} tags={:?}", method, url.as_str(), headers, tags);
             let mut request_provider = json::json!({});
             let request_obj = request_provider
                 .as_object_mut()
@@ -281,6 +281,12 @@ impl RequestMaker {
             }
             request_obj.insert("method".into(), method.as_str().into());
             template_values.insert("request".into(), request_provider);
+            // Same endpoint tags as the outcome lines, so they match up and a secret in the url is not logged. Logged
+            // after `request` is added, so a tag such as `${request.url.pathname}` renders here too
+            info!(
+                "request {}",
+                EndpointTemplateTags(&tags, template_values.as_json())
+            );
             request.headers_mut().extend(headers);
 
             let mut response_future = client.request(request).map_err(|e| {
@@ -307,6 +313,9 @@ impl RequestMaker {
                 }).and_then(|r| {
                     future::ready(r)
                 })
+                // The bool records whether the outcome was already logged: once a response arrives, ResponseHandler
+                // or BodyHandler logs it, so a later error must not log a second outcome line
+                .map_err(|e| (e, false))
                 .and_then(move |response| {
                     let rh = ResponseHandler {
                         provider_delays,
@@ -324,9 +333,9 @@ impl RequestMaker {
                     let response = hyper::Response::from_parts(head, body.boxed().map_err(std::io::Error::other).boxed());
                     debug!("RequestMaker::send_request Response<BoxBody>={:?}", response);
                     rh.handle(response, auto_returns)
-                        .map_err(TestError::from)
+                        .map_err(|e| (TestError::from(e), true))
                 })
-                .or_else(move |r| {
+                .or_else(move |(r, outcome_logged)| {
                     let r = match r {
                         TestError::Recoverable(r) => r,
                         _ => return future::err(r).a(),
@@ -340,6 +349,16 @@ impl RequestMaker {
                         })
                         .collect();
                     let tags = Arc::new(tags);
+                    if outcome_logged {
+                        debug!("request error after response {} error={}", EndpointTags(&tags), r);
+                    } else {
+                        info!(
+                            "request failed {} elapsed={} error={}",
+                            EndpointTags(&tags),
+                            Millis(now.elapsed().as_micros() as u64),
+                            r
+                        );
+                    }
                     let mut futures = Vec::new();
                     if outgoing2.iter().any(|o| o.tx.is_logger()) {
                         let error = json::json!({
@@ -428,6 +447,114 @@ mod tests {
 
             let r = rm.send_request(Vec::new()).await;
             assert!(r.is_ok());
+        });
+    }
+
+    /// Sends one GET request for an endpoint with this `_id` and returns its INFO lines.
+    async fn send_and_get_info_lines(id: &str, url: &str) -> Vec<String> {
+        send_and_get_info_lines_with_url_tag(id, url, url, 0).await
+    }
+
+    /// Like `send_and_get_info_lines`, with its own `url` tag template and request provider flags.
+    async fn send_and_get_info_lines_with_url_tag(
+        id: &str,
+        url: &str,
+        url_tag: &str,
+        rr_providers: u16,
+    ) -> Vec<String> {
+        super::super::test_logger::init();
+        let (stats_tx, _stats_rx) = futures_channel::unbounded();
+        let rm = RequestMaker {
+            url: Template::simple(url),
+            method: Method::GET,
+            headers: Vec::new(),
+            body: BodyTemplate::None,
+            rr_providers,
+            client: create_http_client(Duration::from_secs(60)).unwrap().into(),
+            stats_tx,
+            no_auto_returns: true,
+            outgoing: Vec::new().into(),
+            precheck_rr_providers: 0,
+            tags: Arc::new(maplit::btreemap! {
+                "_id".into() => Template::simple(id),
+                "method".into() => Template::simple("GET"),
+                "url".into() => Template::simple(url_tag),
+            }),
+            timeout: Duration::from_secs(120),
+        };
+        let r = rm.send_request(Vec::new()).await;
+        assert!(r.is_ok());
+        super::super::test_logger::info_lines(id)
+    }
+
+    #[test]
+    fn logs_request_and_response_lines() {
+        let rt = Runtime::new().unwrap();
+        rt.block_on(async move {
+            let (port, ..) = test_common::start_test_server(None).await;
+            let url = format!("http://127.0.0.1:{}", port);
+            let lines = send_and_get_info_lines("request-ok", &url).await;
+            assert_eq!(lines.len(), 2, "{:?}", lines);
+            assert_eq!(lines[0], format!("request endpoint=request-ok GET {}", url));
+            assert!(
+                lines[1].starts_with(&format!("response endpoint=request-ok GET {} status=", url)),
+                "{:?}",
+                lines
+            );
+            assert!(lines[1].contains(" rtt="), "{:?}", lines);
+            assert!(!lines[1].contains("error="), "{:?}", lines);
+        });
+    }
+
+    #[test]
+    fn logs_one_failed_line_for_a_connection_error() {
+        let rt = Runtime::new().unwrap();
+        rt.block_on(async move {
+            // Nothing listens on a port that was just released, so the connection is refused
+            let port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let url = format!("http://127.0.0.1:{}", port);
+            let lines = send_and_get_info_lines("request-failed", &url).await;
+            assert_eq!(lines.len(), 2, "{:?}", lines);
+            assert_eq!(
+                lines[0],
+                format!("request endpoint=request-failed GET {}", url)
+            );
+            assert!(
+                lines[1].starts_with(&format!(
+                    "request failed endpoint=request-failed GET {} elapsed=",
+                    url
+                )),
+                "{:?}",
+                lines
+            );
+            assert!(lines[1].contains(" error="), "{:?}", lines);
+        });
+    }
+
+    #[test]
+    fn logs_request_url_tag_overrides_on_both_lines() {
+        let rt = Runtime::new().unwrap();
+        rt.block_on(async move {
+            let (port, ..) = test_common::start_test_server(None).await;
+            let url = format!("http://127.0.0.1:{}/some/path", port);
+            let lines = send_and_get_info_lines_with_url_tag(
+                "request-url-tag",
+                &url,
+                "${request.url.pathname}",
+                REQUEST_URL,
+            )
+            .await;
+            assert_eq!(lines.len(), 2, "{:?}", lines);
+            assert_eq!(lines[0], "request endpoint=request-url-tag GET /some/path");
+            assert!(
+                lines[1].starts_with("response endpoint=request-url-tag GET /some/path status="),
+                "{:?}",
+                lines
+            );
         });
     }
 }

@@ -19,9 +19,9 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import process from "node:process";
 import {
-  auditFixFailed, buildReport, classifyInstallFailure, curationBlockedNames, curationTarballNames,
-  deltaNames, dependencyNames, dirtyPathsFromPorcelain, heldBackEntry, holdAcceptedAtFinalize, holdQueued, isCurationBlock, isTerminal,
-  lockDelta, logExcerpt, newLedger, newRangeViolations, parseArgs, pruneSubset, queuePush,
+  auditFixFailed, buildReport, classifyInstallFailure, couplingGroups, curationBlockedNames, curationTarballNames,
+  deltaNames, dependencyNames, dirtyPathsFromPorcelain, heldBackEntry, hold, holdAcceptedAtFinalize, holdQueued, holdStranded, isCurationBlock, isTerminal,
+  lockDelta, logExcerpt, newLedger, newRangeViolations, oneWayNeeds, parseArgs, pruneSubset, queuePush, queueUnit, registerIfOneUnit, registerUnit, expandToUnits,
   rangeViolationsFromLs, recomputeFlags, RepairError, resolutionCandidates, resolveIn, retryNotIsolatable, revertTerminalEntries, satisfies, settleAuditFailure, settleFail, settleManifestViolation,
   workspaceGlob,
   settlePass, settleRepairFailure, settleTimeout, settleUpdateFailure, splitIntoTwo, unaccountedNames, uniqueSorted
@@ -311,6 +311,385 @@ describe("splitIntoTwo, deltaNames, logExcerpt", () => {
     assert.ok(excerpt.startsWith("line 61\n"));
     assert.ok(excerpt.endsWith("line 100"));
     assert.equal(logExcerpt(""), "");
+  });
+});
+
+// A lockfile's packages from { "name@version": { dependencies, ... } }, each at
+// the top of node_modules unless the key names a path (`a/node_modules/b@1`).
+function lockOf (spec) {
+  const packages = { "": { name: "root", version: "1.0.0" } };
+  for (const [id, sections] of Object.entries(spec)) {
+    const at = id.lastIndexOf("@");
+    const where = id.slice(0, at);
+    packages[`node_modules/${where}`] = { version: id.slice(at + 1), resolved: `https://registry/${where}.tgz`, integrity: "sha512-x", ...sections };
+  }
+  return packages;
+}
+
+describe("couplingGroups: the changed names npm can only move together (PERF-4830)", () => {
+  const groupsOf = (base, head) => couplingGroups(base, head, deltaNames(lockDelta({ packages: base }, { packages: head })));
+
+  it("groups two packages that peer-pin each other exactly (vitest and @vitest/coverage-v8, pewpew#438)", () => {
+    const base = lockOf({
+      "vitest@5.0.3": { peerDependencies: { "@vitest/coverage-v8": "5.0.3" } },
+      "@vitest/coverage-v8@5.0.3": { peerDependencies: { vitest: "5.0.3" } },
+      "lodash@4.17.20": {}
+    });
+    const head = lockOf({
+      "vitest@5.0.5": { peerDependencies: { "@vitest/coverage-v8": "5.0.5" } },
+      "@vitest/coverage-v8@5.0.5": { peerDependencies: { vitest: "5.0.5" } },
+      "lodash@4.17.21": {}
+    });
+    assert.deepEqual(groupsOf(base, head), [["@vitest/coverage-v8", "vitest"], ["lodash"]]);
+  });
+
+  it("groups a package with the children it pins one way, which an alphabetical split tried first and held (next and @next/*, ppaas-controller#559)", () => {
+    const base = lockOf({
+      "next@16.5.1": { dependencies: { "@next/env": "16.5.1" }, optionalDependencies: { "@next/swc-linux-x64-gnu": "16.5.1" } },
+      "@next/env@16.5.1": {},
+      "@next/swc-linux-x64-gnu@16.5.1": { optional: true }
+    });
+    const head = lockOf({
+      "next@16.5.3": { dependencies: { "@next/env": "16.5.3" }, optionalDependencies: { "@next/swc-linux-x64-gnu": "16.5.3" } },
+      "@next/env@16.5.3": {},
+      "@next/swc-linux-x64-gnu@16.5.3": { optional: true }
+    });
+    assert.deepEqual(groupsOf(base, head), [["@next/env", "@next/swc-linux-x64-gnu", "next"]]);
+  });
+
+  it("groups a whole family that peer-pins one core package, not pairs of it (@tiptap/*, ppaas-controller#559)", () => {
+    const family = (v) => lockOf({
+      [`@tiptap/core@${v}`]: { peerDependencies: { "@tiptap/pm": v } },
+      [`@tiptap/pm@${v}`]: {},
+      [`@tiptap/react@${v}`]: { peerDependencies: { "@tiptap/core": v, "@tiptap/pm": v } },
+      [`@tiptap/starter-kit@${v}`]: { dependencies: { "@tiptap/core": v } },
+      [`@tiptap/extension-image@${v}`]: { peerDependencies: { "@tiptap/core": v } }
+    });
+    assert.deepEqual(groupsOf(family("3.35.2"), family("3.35.3")),
+      [["@tiptap/core", "@tiptap/extension-image", "@tiptap/pm", "@tiptap/react", "@tiptap/starter-kit"]]);
+  });
+
+  it("does not group what a range lets move apart", () => {
+    const base = lockOf({ "express@4.18.0": { dependencies: { "body-parser": "^1.20.0" } }, "body-parser@1.20.0": {} });
+    const head = lockOf({ "express@4.18.2": { dependencies: { "body-parser": "^1.20.0" } }, "body-parser@1.20.3": {} });
+    assert.deepEqual(groupsOf(base, head), [["body-parser"], ["express"]]);
+  });
+
+  it("does not group a package with a newer dependency its old range already admits, which can move alone (code review on PERF-4830)", () => {
+    // The head's A needs B 1.20.3; the base's A's ^1.20.0 admits it, so `npm update
+    // body-parser` moves B alone and `npm update express` pulls it along. Grouped,
+    // a broken express would have held an innocent body-parser with it.
+    const base = lockOf({ "express@4.18.0": { dependencies: { "body-parser": "^1.20.0" } }, "body-parser@1.20.0": {} });
+    const head = lockOf({ "express@4.18.2": { dependencies: { "body-parser": "^1.20.3" } }, "body-parser@1.20.3": {} });
+    assert.deepEqual(groupsOf(base, head), [["body-parser"], ["express"]]);
+  });
+
+  it("ignores a pin already unmet on its own side, which npm lives with (next -> postcss, ppaas-controller)", () => {
+    const base = lockOf({ "next@16.5.1": { dependencies: { postcss: "8.5.23" } }, "postcss@8.5.26": {} });
+    const head = lockOf({ "next@16.5.3": { dependencies: { postcss: "8.5.23" } }, "postcss@8.5.27": {} });
+    assert.deepEqual(groupsOf(base, head), [["next"], ["postcss"]]);
+  });
+
+  it("groups a package with a transitive its new version adds and with one its old version needed that the PR removed, since neither moves without it", () => {
+    const base = lockOf({
+      "write-excel-file@4.1.1": { dependencies: { archiver: "^7.0.0" } }, "archiver@7.0.1": {},
+      "@tiptap/starter-kit@3.35.2": { dependencies: { "@tiptap/extension-bold": "3.35.2" } }, "@tiptap/extension-bold@3.35.2": {}
+    });
+    const head = lockOf({
+      "write-excel-file@4.1.21": { dependencies: { "archiver-node": "^9.0.0" } }, "archiver-node@9.0.1": {},
+      "@tiptap/starter-kit@3.35.3": {}
+    });
+    assert.deepEqual(groupsOf(base, head), [["@tiptap/extension-bold", "@tiptap/starter-kit"], ["archiver", "archiver-node", "write-excel-file"]]);
+  });
+
+  it("does not group an optional dependency one side does not install", () => {
+    const base = lockOf({ "chokidar@3.5.0": { optionalDependencies: { fsevents: "2.3.2" } }, "fsevents@2.3.2": { optional: true } });
+    const head = lockOf({ "chokidar@3.5.3": { optionalDependencies: { fsevents: "2.3.3" } } });
+    assert.deepEqual(groupsOf(base, head), [["chokidar"], ["fsevents"]]);
+  });
+
+  it("resolves a nested copy as npm does, nearest first", () => {
+    const base = lockOf({ "a@1.0.0": { dependencies: { b: "1.0.0" } }, "a/node_modules/b@1.0.0": {}, "b@2.0.0": {} });
+    const head = lockOf({ "a@1.1.0": { dependencies: { b: "1.1.0" } }, "a/node_modules/b@1.1.0": {}, "b@2.0.1": {} });
+    assert.deepEqual(groupsOf(base, head), [["a", "b"]]);
+  });
+});
+
+describe("splitIntoTwo with a ledger: cut between coupling groups, never through one (PERF-4830)", () => {
+  const ledgerOf = (...groups) => {
+    const ledger = newLedger([]);
+    for (const group of groups) { for (const name of group) { ledger.unitOf.set(name, group.join(",")); } }
+    return ledger;
+  };
+
+  it("takes whole groups up to half the names into the first half", () => {
+    const ledger = ledgerOf(["a", "b"], ["c"], ["d", "e", "f"], ["g"]);
+    assert.deepEqual(splitIntoTwo(["a", "b", "c", "d", "e", "f", "g"], ledger), [["a", "b", "c"], ["d", "e", "f", "g"]]);
+  });
+
+  it("takes at least one group, however big", () => {
+    const ledger = ledgerOf(["a", "b", "c", "d"], ["e"]);
+    assert.deepEqual(splitIntoTwo(["a", "b", "c", "d", "e"], ledger), [["a", "b", "c", "d"], ["e"]]);
+  });
+
+  it("returns a subset that is one group whole, registered as a pin group so it is settled as one", () => {
+    const ledger = ledgerOf(["a", "b", "c"]);
+    assert.deepEqual(splitIntoTwo(["a", "c"], ledger), [["a", "c"]]);
+    assert.equal(ledger.pinGroups.has("a,c"), true);
+  });
+
+  it("splits by name as before when nothing is grouped", () => {
+    assert.deepEqual(splitIntoTwo(["a", "b", "c"], newLedger([])), [["a"], ["b", "c"]]);
+  });
+});
+
+describe("units: registerUnit and queueUnit keep a coupling group together after seeding (code review on PERF-4830)", () => {
+  it("registers a pin group and points every member's unit at it", () => {
+    const ledger = newLedger([]);
+    registerUnit(ledger, ["p", "t"]);
+    assert.equal(ledger.pinGroups.has("p,t"), true);
+    assert.deepEqual([...ledger.unitOf], [["p", "p,t"], ["t", "p,t"]]);
+  });
+
+  it("keeps a group taken back by the repair together through a later split", () => {
+    const ledger = newLedger([entry("p", "1", "2"), entry("t", "1", "2"), entry("x", "1", "2")]);
+    hold(ledger, "t", "not-reproducible", "moved nothing alone");
+    settleRepairFailure(ledger, 3, ["p"], "unrepairable", ["node_modules/p -> t"]);
+    assert.deepEqual(ledger.queue, [["p", "t"]]);
+    assert.deepEqual(splitIntoTwo(["p", "t", "x"], ledger), [["p", "t"], ["x"]]);
+  });
+
+  it("queues a name with the rest of its unit not yet settled, once", () => {
+    const ledger = newLedger([entry("a", "1", "2"), entry("b", "1", "2"), entry("c", "1", "2")]);
+    for (const name of ["a", "b", "c"]) { ledger.unitOf.set(name, "a,b,c"); }
+    ledger.accepted.push(entry("c", "1", "2"));
+    queueUnit(ledger, "a");
+    queueUnit(ledger, "b");
+    assert.deepEqual(ledger.queue, [["a", "b"]]);
+    assert.equal(ledger.pinGroups.has("a,b"), true);
+  });
+
+  it("queues a name alone when nothing else of its unit is left", () => {
+    const ledger = newLedger([entry("a", "1", "2"), entry("b", "1", "2")]);
+    for (const name of ["a", "b"]) { ledger.unitOf.set(name, "a,b"); }
+    ledger.accepted.push(entry("b", "1", "2"));
+    queueUnit(ledger, "a");
+    assert.deepEqual(ledger.queue, [["a"]]);
+  });
+
+  it("re-queues a repeated failing delta by unit, never a group member alone (the failedDeltas branch)", () => {
+    const ledger = newLedger([entry("zz-parent", "1", "2"), entry("@aa/child", "1", "2"), entry("lodash", "1", "2")]);
+    registerUnit(ledger, ["@aa/child", "zz-parent"]);
+    const delta = [entry("@aa/child", "1", "2"), entry("lodash", "1", "2"), entry("zz-parent", "1", "2")];
+    ledger.failedDeltas.add("@aa/child,lodash,zz-parent");
+    settleFail(ledger, 4, ["@aa/child", "lodash", "zz-parent"], delta, "boom");
+    assert.deepEqual(ledger.queue, [["@aa/child", "zz-parent"], ["lodash"]]);
+  });
+
+  it("merges a take-back's names into the units they belong to, so no member is split off its partners", () => {
+    const ledger = newLedger(["p", "q", "s"].map((name) => entry(name, "1", "2")));
+    for (const name of ["p", "q", "s"]) { ledger.unitOf.set(name, name); }
+    registerUnit(ledger, ["p", "q"]);
+    registerUnit(ledger, ["p", "s"]);
+    assert.deepEqual(["p", "q", "s"].map((name) => ledger.unitOf.get(name)), ["p,q,s", "p,q,s", "p,q,s"]);
+    assert.ok(ledger.pinGroups.has("p,s"));
+  });
+
+  it("takes back a held partner with the rest of its held unit, not alone", () => {
+    const ledger = newLedger(["p", "q", "s"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["p", "q"]);
+    settleRepairFailure(ledger, 1, ["p", "q"], "unrepairable");
+    assert.deepEqual(ledger.held_back.map((h) => [h.name, h.reason]), [["p", "lockfile-unrepairable"], ["q", "lockfile-unrepairable"]]);
+    settleRepairFailure(ledger, 2, ["s"], "unrepairable", ["node_modules/s -> p"]);
+    assert.deepEqual(ledger.queue, [["p", "q", "s"]]);
+    assert.deepEqual(ledger.held_back, []);
+    assert.deepEqual(["p", "q", "s"].map((name) => ledger.unitOf.get(name)), ["p,q,s", "p,q,s", "p,q,s"]);
+  });
+
+  it("takes back a held partner with its unit members still queued elsewhere, so none of them runs alone first", () => {
+    const ledger = newLedger(["p", "q", "s", "x"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["p", "q"]);
+    hold(ledger, "p", "not-reproducible", "moved nothing alone");
+    ledger.queue.push(["q", "x"]);
+    settleRepairFailure(ledger, 2, ["s"], "unrepairable", ["node_modules/s -> p"]);
+    assert.deepEqual(ledger.queue, [["x"], ["p", "q", "s"]]);
+    assert.ok(ledger.pinRetried.has("p"));
+    assert.ok(!ledger.pinRetried.has("q"));
+    assert.deepEqual(["p", "q", "s"].map((name) => ledger.unitOf.get(name)), ["p,q,s", "p,q,s", "p,q,s"]);
+  });
+
+  it("drops a queued subset the take-back empties", () => {
+    const ledger = newLedger(["p", "q", "s"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["p", "q"]);
+    hold(ledger, "p", "not-reproducible", "moved nothing alone");
+    ledger.queue.push(["q"]);
+    settleRepairFailure(ledger, 2, ["s"], "unrepairable", ["node_modules/s -> p"]);
+    assert.deepEqual(ledger.queue, [["p", "q", "s"]]);
+  });
+
+  it("completes a popped subset with the rest of its unit still queued, when the unit grew after it was queued", () => {
+    const ledger = newLedger(["a", "b", "c", "x"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["a", "b"]);
+    ledger.queue.push(["a", "b"], ["c", "x"]);
+    registerUnit(ledger, ["a", "c"]);
+    const popped = ledger.queue.shift();
+    assert.deepEqual(expandToUnits(ledger, popped), ["a", "b", "c"]);
+    assert.deepEqual(ledger.queue, [["x"]]);
+  });
+
+  it("leaves a subset alone when nothing else of its units is waiting, and never adds a settled member", () => {
+    const ledger = newLedger(["a", "b", "c"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["a", "b", "c"]);
+    hold(ledger, "c", "curation-403", "blocked");
+    assert.deepEqual(expandToUnits(ledger, ["a", "b"]), ["a", "b"]);
+    assert.deepEqual(ledger.queue, []);
+  });
+
+  it("registers a subset that is all of one unit, or what is left of one, so a failure settles it whole at once", () => {
+    const ledger = newLedger(["a", "b", "c", "lodash"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["a", "b", "c"]);
+    ledger.unitOf.set("lodash", "lodash");
+    registerIfOneUnit(ledger, ["a", "b"]);
+    assert.ok(ledger.pinGroups.has("a,b"));
+    registerIfOneUnit(ledger, ["a", "lodash"]);
+    assert.ok(!ledger.pinGroups.has("a,lodash"));
+    settleUpdateFailure(ledger, 1, ["a", "b"], "install-error", "boom");
+    settleUpdateFailure(ledger, 2, ["a", "b"], "install-error", "boom");
+    assert.deepEqual(ledger.queue, [["a", "b"]]);
+    assert.deepEqual(ledger.held_back.map((h) => [h.name, h.reason]), [["a", "install-failed"], ["b", "install-failed"]]);
+  });
+
+  it("never shrinks a unit: registering what is left of one keeps the whole as every member's unit", () => {
+    const ledger = newLedger(["a", "b", "c"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["a", "b", "c"]);
+    registerUnit(ledger, ["a", "b"]);
+    assert.deepEqual(["a", "b", "c"].map((name) => ledger.unitOf.get(name)), ["a,b,c", "a,b,c", "a,b,c"]);
+    assert.ok(ledger.pinGroups.has("a,b"));
+    registerUnit(ledger, ["a", "b", "c", "d"]);
+    assert.deepEqual(["a", "b", "c", "d"].map((name) => ledger.unitOf.get(name)), ["a,b,c,d", "a,b,c,d", "a,b,c,d", "a,b,c,d"]);
+  });
+});
+
+describe("oneWayNeeds and holdStranded: a package needing one held at baseline is settled without a trial (PERF-4830)", () => {
+  const needsOf = (base, head) => oneWayNeeds(base, head, deltaNames(lockDelta({ packages: base }, { packages: head })));
+
+  it("records a newer dependency the head needs that the base does not carry", () => {
+    const base = lockOf({ "@aws-sdk/client-s3@3.900.0": { dependencies: { "@aws-sdk/core": "^3.900.0" } }, "@aws-sdk/core@3.900.0": {} });
+    const head = lockOf({ "@aws-sdk/client-s3@3.982.0": { dependencies: { "@aws-sdk/core": "^3.982.2" } }, "@aws-sdk/core@3.982.2": {} });
+    assert.deepEqual([...needsOf(base, head)], [["@aws-sdk/client-s3", ["@aws-sdk/core"]]]);
+  });
+
+  it("records nothing when the base's copy already meets the head's range", () => {
+    const base = lockOf({ "express@4.18.0": { dependencies: { "body-parser": "^1.20.0" } }, "body-parser@1.20.3": {} });
+    const head = lockOf({ "express@4.18.2": { dependencies: { "body-parser": "^1.20.3" } }, "body-parser@1.20.4": {} });
+    assert.deepEqual([...needsOf(base, head)], []);
+  });
+
+  it("holds a name whose need is convicted, says why, and leaves the rest to try", () => {
+    const ledger = newLedger([entry("core", "1", "2"), entry("client", "1", "2"), entry("lodash", "1", "2")]);
+    ledger.needs.set("client", ["core"]);
+    ledger.culprits.push({ ...entry("core", "1", "2"), reason: "validate-failed" });
+    assert.deepEqual(holdStranded(ledger, ["client", "lodash"]), ["lodash"]);
+    assert.deepEqual(ledger.held_back.map((h) => [h.name, h.reason]), [["client", "lockfile-unrepairable"]]);
+    assert.match(ledger.held_back[0].detail, /needs core's new version.*core stays at baseline \(convicted\)/);
+  });
+
+  it("holds the whole pin group when one member is stranded, since they move only together", () => {
+    const ledger = newLedger([entry("core", "1", "2"), entry("a", "1", "2"), entry("b", "1", "2")]);
+    registerUnit(ledger, ["a", "b"]);
+    ledger.needs.set("a", ["core"]);
+    hold(ledger, "core", "curation-403", "blocked");
+    assert.deepEqual(holdStranded(ledger, ["a", "b"]), []);
+    assert.deepEqual(ledger.held_back.slice(1).map((h) => h.name), ["a", "b"]);
+    assert.match(ledger.held_back[2].detail, /moves only together with a/);
+  });
+
+  it("holds a stranded member's whole unit, not only the member, when the subset holds several units", () => {
+    const ledger = newLedger(["core", "a", "b", "c", "lodash", "semver"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["a", "b", "c"]);
+    registerUnit(ledger, ["lodash", "semver"]);
+    ledger.needs.set("a", ["core"]);
+    ledger.culprits.push({ ...entry("core", "1", "2"), reason: "validate-failed" });
+    hold(ledger, "c", "curation-403", "blocked");
+    assert.deepEqual(holdStranded(ledger, ["a", "b", "lodash", "semver"]), ["lodash", "semver"]);
+    assert.deepEqual(ledger.held_back.slice(1).map((h) => [h.name, h.reason]), [["a", "lockfile-unrepairable"], ["b", "lockfile-unrepairable"]]);
+    assert.match(ledger.held_back[2].detail, /moves only together with a, which does/);
+  });
+
+  it("holds a stranded member's unit partners queued elsewhere, so no later trial moves them without it", () => {
+    const ledger = newLedger(["core", "a", "b", "lodash"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["a", "b"]);
+    ledger.needs.set("a", ["core"]);
+    ledger.culprits.push({ ...entry("core", "1", "2"), reason: "validate-failed" });
+    assert.deepEqual(holdStranded(ledger, ["a", "lodash"]), ["lodash"]);
+    assert.deepEqual(ledger.held_back.map((h) => h.name), ["a", "b"]);
+    assert.ok(ledger.stranded.has("b"));
+  });
+
+  it("strands on a coupling group held whole as not-isolatable, since nothing reopens it", () => {
+    const ledger = newLedger(["hub", "x", "dep", "lodash"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["hub", "x"]);
+    ledger.needs.set("dep", ["hub"]);
+    settleFail(ledger, 1, ["hub", "x"], [entry("hub", "1", "2"), entry("x", "1", "2")], "boom");
+    assert.deepEqual(ledger.held_back.map((h) => [h.name, h.reason]), [["hub", "not-isolatable"], ["x", "not-isolatable"]]);
+    assert.equal(retryNotIsolatable(ledger), false);
+    assert.deepEqual(holdStranded(ledger, ["dep", "lodash"]), ["lodash"]);
+    assert.match(ledger.held_back.find((h) => h.name === "dep").detail, /needs hub's new version.*held back: not-isolatable/);
+  });
+
+  it("records each need's range and whether it is a peer, for the hold-time check", () => {
+    const base = lockOf({ "@aws-sdk/client-s3@3.900.0": { dependencies: { "@aws-sdk/core": "^3.900.0" } }, "@aws-sdk/core@3.900.0": {} });
+    const head = lockOf({ "@aws-sdk/client-s3@3.982.0": { dependencies: { "@aws-sdk/core": "^3.982.2" } }, "@aws-sdk/core@3.982.2": {} });
+    const edges = new Map();
+    oneWayNeeds(base, head, deltaNames(lockDelta({ packages: base }, { packages: head })), edges);
+    assert.deepEqual([...edges], [["@aws-sdk/client-s3 -> @aws-sdk/core", [{ range: "^3.982.2", peer: null }]]]);
+  });
+
+  const strandedOn = (peer, accepted) => {
+    const ledger = newLedger([entry("core", "1.0.0", "2.0.0"), entry("client", "1.0.0", "2.0.0")]);
+    ledger.needs.set("client", ["core"]);
+    ledger.needEdges.set("client -> core", [{ range: "^2.0.0", peer }]);
+    ledger.culprits.push({ ...entry("core", "1.0.0", "2.0.0"), reason: "validate-failed" });
+    return { ledger, left: holdStranded(ledger, ["client"], accepted) };
+  };
+
+  it("does not strand a need the repair can meet by nesting another accepted copy in range", () => {
+    const { ledger, left } = strandedOn(null, lockOf({ "core@1.0.0": {}, "tool@1.0.0": {}, "tool/node_modules/core@2.0.0": {} }));
+    assert.deepEqual(left, ["client"]);
+    assert.deepEqual(ledger.held_back, []);
+  });
+
+  it("still strands a peer need, which the repair never nests, and a need no accepted copy is in range for", () => {
+    const nested = lockOf({ "core@1.0.0": {}, "tool@1.0.0": {}, "tool/node_modules/core@2.0.0": {} });
+    assert.deepEqual(strandedOn("required", nested).left, []);
+    const { ledger, left } = strandedOn(null, lockOf({ "core@1.0.0": {} }));
+    assert.deepEqual(left, []);
+    assert.deepEqual(ledger.held_back.map((h) => [h.name, h.reason]), [["client", "lockfile-unrepairable"]]);
+  });
+
+  it("follows a chain to a fixed point: a needs b, b needs a convicted core, so both are held", () => {
+    const ledger = newLedger(["core", "a", "b", "c", "lodash"].map((name) => entry(name, "1", "2")));
+    ledger.needs.set("a", ["b"]);
+    ledger.needs.set("b", ["c"]);
+    ledger.needs.set("c", ["core"]);
+    ledger.culprits.push({ ...entry("core", "1", "2"), reason: "validate-failed" });
+    assert.deepEqual(holdStranded(ledger, ["a", "b", "c", "lodash"]), ["lodash"]);
+    assert.deepEqual(ledger.held_back.map((h) => h.name).sort(), ["a", "b", "c"]);
+    assert.match(ledger.held_back.find((h) => h.name === "a").detail, /needs b's new version.*b stays at baseline \(held back: lockfile-unrepairable\)/);
+  });
+
+  it("does not strand on a hold the pin-partner take-back may still undo, and never takes a stranded name back", () => {
+    const ledger = newLedger([entry("child", "1", "2"), entry("parent", "1", "2"), entry("other", "1", "2")]);
+    ledger.needs.set("parent", ["child"]);
+    hold(ledger, "child", "not-reproducible", "moved nothing alone");
+    assert.deepEqual(holdStranded(ledger, ["parent"]), ["parent"]);
+    ledger.culprits.push({ ...entry("other", "1", "2"), reason: "validate-failed" });
+    ledger.needs.set("child", ["other"]);
+    ledger.held_back.length = 0;
+    holdStranded(ledger, ["child"]);
+    settleRepairFailure(ledger, 9, ["parent"], "unrepairable", ["node_modules/parent -> child"]);
+    assert.deepEqual(ledger.queue, []);
+    assert.equal(ledger.held_back.find((h) => h.name === "parent").reason, "lockfile-unrepairable");
   });
 });
 
@@ -931,7 +1310,7 @@ describe("I2: a trial is attributed to its whole delta", () => {
     settleFail(ledger, 4, ["a", "b"], [entry("a", "1", "2"), entry("b", "1", "2")], "red");
     const held = Object.fromEntries(ledger.held_back.map((h) => [h.name, h]));
     assert.deepEqual([held.a.reason, held.b.reason], ["not-isolatable", "not-isolatable"]);
-    assert.match(held.b.detail, /it and a each need the other.s new version.*; before that, .*also moved z/);
+    assert.match(held.b.detail, /^coupling group: a, b - npm moves these only together.*; before that, .*also moved z/);
     assert.doesNotMatch(held.a.detail, /before that/);
   });
 
@@ -1139,7 +1518,7 @@ describe("co-movers, run to the end (PERF-4728)", () => {
     for (const broken of [["a"], ["b"]]) {
       const run = simulate({ a: ["b"], b: ["a"] }, broken, [["a"], ["b"]], { a: ["b"], b: ["a"] });
       assert.deepEqual(buckets(run, ["a", "b"]), ["not-isolatable", "not-isolatable"], `broken ${broken}`);
-      assert.match(run.ledger.held_back.find((x) => x.name === "a").detail, /it and b each need the other.s new version/);
+      assert.match(run.ledger.held_back.find((x) => x.name === "a").detail, /^coupling group: a, b - npm moves these only together/);
       assert.deepEqual(unaccountedNames(run.ledger, run.names), []);
     }
   });

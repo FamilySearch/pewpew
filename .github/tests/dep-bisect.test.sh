@@ -222,7 +222,7 @@ case "${1:-}" in
         pinners=$(jq -r --arg n "$n" '.packages[("node_modules/" + $n)].version as $cur
           | .packages | to_entries[]
           | select(.key | startswith("node_modules/"))
-          | select(((.value.dependencies // {}) + (.value.peerDependencies // {}))[$n] == $cur)
+          | select(((.value.dependencies // {}) + (.value.optionalDependencies // {}) + (.value.peerDependencies // {}))[$n] == $cur)
           | .key | split("node_modules/") | last' package-lock.json)
         held=""
         for p in $pinners; do is_in_csv "$p" "$(IFS=,; echo "${names[*]}")" || held=1; done

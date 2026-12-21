@@ -21,7 +21,7 @@ import process from "node:process";
 import {
   auditFixFailed, buildReport, classifyInstallFailure, couplingGroups, curationBlockedNames, curationTarballNames,
   deltaNames, dependencyNames, dirtyPathsFromPorcelain, heldBackEntry, hold, holdAcceptedAtFinalize, holdQueued, holdStranded, isCurationBlock, isTerminal,
-  lockDelta, logExcerpt, newLedger, newRangeViolations, oneWayNeeds, parseArgs, pruneSubset, queuePush, queueUnit, registerUnit,
+  lockDelta, logExcerpt, newLedger, newRangeViolations, oneWayNeeds, parseArgs, pruneSubset, queuePush, queueUnit, registerIfOneUnit, registerUnit,
   rangeViolationsFromLs, recomputeFlags, RepairError, resolutionCandidates, resolveIn, retryNotIsolatable, revertTerminalEntries, satisfies, settleAuditFailure, settleFail, settleManifestViolation,
   workspaceGlob,
   settlePass, settleRepairFailure, settleTimeout, settleUpdateFailure, splitIntoTwo, unaccountedNames, uniqueSorted
@@ -486,6 +486,40 @@ describe("units: registerUnit and queueUnit keep a coupling group together after
     assert.deepEqual(ledger.queue, [["@aa/child", "zz-parent"], ["lodash"]]);
   });
 
+  it("merges a take-back's names into the units they belong to, so no member is split off its partners", () => {
+    const ledger = newLedger(["p", "q", "s"].map((name) => entry(name, "1", "2")));
+    for (const name of ["p", "q", "s"]) { ledger.unitOf.set(name, name); }
+    registerUnit(ledger, ["p", "q"]);
+    registerUnit(ledger, ["p", "s"]);
+    assert.deepEqual(["p", "q", "s"].map((name) => ledger.unitOf.get(name)), ["p,q,s", "p,q,s", "p,q,s"]);
+    assert.ok(ledger.pinGroups.has("p,s"));
+  });
+
+  it("takes back a held partner with the rest of its held unit, not alone", () => {
+    const ledger = newLedger(["p", "q", "s"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["p", "q"]);
+    settleRepairFailure(ledger, 1, ["p", "q"], "unrepairable");
+    assert.deepEqual(ledger.held_back.map((h) => [h.name, h.reason]), [["p", "lockfile-unrepairable"], ["q", "lockfile-unrepairable"]]);
+    settleRepairFailure(ledger, 2, ["s"], "unrepairable", ["node_modules/s -> p"]);
+    assert.deepEqual(ledger.queue, [["p", "q", "s"]]);
+    assert.deepEqual(ledger.held_back, []);
+    assert.deepEqual(["p", "q", "s"].map((name) => ledger.unitOf.get(name)), ["p,q,s", "p,q,s", "p,q,s"]);
+  });
+
+  it("registers a subset that is all of one unit, or what is left of one, so a failure settles it whole at once", () => {
+    const ledger = newLedger(["a", "b", "c", "lodash"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["a", "b", "c"]);
+    ledger.unitOf.set("lodash", "lodash");
+    registerIfOneUnit(ledger, ["a", "b"]);
+    assert.ok(ledger.pinGroups.has("a,b"));
+    registerIfOneUnit(ledger, ["a", "lodash"]);
+    assert.ok(!ledger.pinGroups.has("a,lodash"));
+    settleUpdateFailure(ledger, 1, ["a", "b"], "install-error", "boom");
+    settleUpdateFailure(ledger, 2, ["a", "b"], "install-error", "boom");
+    assert.deepEqual(ledger.queue, [["a", "b"]]);
+    assert.deepEqual(ledger.held_back.map((h) => [h.name, h.reason]), [["a", "install-failed"], ["b", "install-failed"]]);
+  });
+
   it("never shrinks a unit: registering what is left of one keeps the whole as every member's unit", () => {
     const ledger = newLedger(["a", "b", "c"].map((name) => entry(name, "1", "2")));
     registerUnit(ledger, ["a", "b", "c"]);
@@ -551,6 +585,17 @@ describe("oneWayNeeds and holdStranded: a package needing one held at baseline i
     assert.deepEqual(holdStranded(ledger, ["a", "lodash"]), ["lodash"]);
     assert.deepEqual(ledger.held_back.map((h) => h.name), ["a", "b"]);
     assert.ok(ledger.stranded.has("b"));
+  });
+
+  it("strands on a coupling group held whole as not-isolatable, since nothing reopens it", () => {
+    const ledger = newLedger(["hub", "x", "dep", "lodash"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["hub", "x"]);
+    ledger.needs.set("dep", ["hub"]);
+    settleFail(ledger, 1, ["hub", "x"], [entry("hub", "1", "2"), entry("x", "1", "2")], "boom");
+    assert.deepEqual(ledger.held_back.map((h) => [h.name, h.reason]), [["hub", "not-isolatable"], ["x", "not-isolatable"]]);
+    assert.equal(retryNotIsolatable(ledger), false);
+    assert.deepEqual(holdStranded(ledger, ["dep", "lodash"]), ["lodash"]);
+    assert.match(ledger.held_back.find((h) => h.name === "dep").detail, /needs hub's new version.*held back: not-isolatable/);
   });
 
   it("does not strand on a hold the pin-partner take-back may still undo, and never takes a stranded name back", () => {

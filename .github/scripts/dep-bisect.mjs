@@ -368,11 +368,17 @@ export function oneWayNeeds (basePackages, headPackages, names) {
 // it the rest of its unit, when the subset is a pin group, since those move
 // only together. Returns what is left to try. A hold the pin-partner take-back
 // may still undo (PIN_PARTNER_REASONS: the name only could not be tried alone)
-// is not for good, unless it is one of these, whose cause is not going away;
-// and these are never taken back (pinPartners).
+// is not for good, unless it is one of these, whose cause is not going away
+// (and these are never taken back: pinPartners), or nothing is left to reopen
+// it: the take-back is spent once a name is in pinRetried, and a not-isolatable
+// hold is reopened by retryNotIsolatable only until it is in isolationRetried -
+// which is how settlePinGroupFail leaves a failed coupling group, so a hub held
+// in one still settles what needs it without a trial each.
 export function holdStranded (ledger, subset) {
+  const final = (entry) => !PIN_PARTNER_REASONS.has(entry.reason) || ledger.stranded.has(entry.name)
+    || (ledger.pinRetried.has(entry.name) && (entry.reason !== "not-isolatable" || ledger.isolationRetried.has(entry.name)));
   const settledAtBase = (name) => ledger.culprits.find((entry) => entry.name === name)
-    ?? ledger.held_back.find((entry) => entry.name === name && (!PIN_PARTNER_REASONS.has(entry.reason) || ledger.stranded.has(name)));
+    ?? ledger.held_back.find((entry) => entry.name === name && final(entry));
   const blocks = new Map();
   for (const name of subset) {
     const blocker = (ledger.needs.get(name) ?? []).map(settledAtBase).find((entry) => entry !== undefined);
@@ -512,17 +518,26 @@ export function queueAlone (ledger, name) {
 
 // Names npm can only move together, made one unit: a pin group, so a failure
 // settles them as one, and each member's unitOf, so no later split cuts
-// through them (PERF-4830). A unit only ever grows: registering what is left
-// of one (its other members settled) keeps the whole as each member's unitOf,
-// so a settled member a take-back later reopens still shares its partners'
-// unit rather than one the rest no longer point at.
+// through them (PERF-4830). A unit only ever grows: the names join the units
+// they already belong to, and every member of the merged unit points at it -
+// so registering what is left of one (its other members settled) keeps the
+// whole, and a take-back that pairs one member with another name pulls that
+// name into the whole unit instead of splitting the member off from its
+// partners. The pin group is the names as given: that is what was tried.
 export function registerUnit (ledger, names) {
-  const key = names.join(",");
-  ledger.pinGroups.add(key);
-  for (const name of names) {
-    const current = ledger.unitOf.get(name)?.split(",");
-    if (current === undefined || !names.every((other) => current.includes(other))) { ledger.unitOf.set(name, key); }
-  }
+  ledger.pinGroups.add(names.join(","));
+  const merged = uniqueSorted([...names, ...names.flatMap((name) => ledger.unitOf.get(name)?.split(",") ?? [])]);
+  for (const name of merged) { ledger.unitOf.set(name, merged.join(",")); }
+}
+
+// A subset that is all of one unit, or what is left of one, is settled as a
+// pin group: registered here, before the trial, so a failure settles it whole
+// at once instead of handing it to splitIntoTwo, which can only queue the same
+// subset again - a trial for nothing, two for an install failure.
+export function registerIfOneUnit (ledger, subset) {
+  if (subset.length < 2 || ledger.pinGroups.has(subset.join(","))) { return; }
+  const unit = ledger.unitOf.get(subset[0]);
+  if (unit !== undefined && subset.every((name) => ledger.unitOf.get(name) === unit)) { registerUnit(ledger, subset); }
 }
 
 // queueAlone for a name that may belong to a unit: it goes with the rest of
@@ -626,7 +641,13 @@ const PIN_PARTNER_REASONS = new Set(["not-reproducible", "lockfile-unrepairable"
 
 export function settleRepairFailure (ledger, n, subset, detail, edges = []) {
   const unit = subset.length === 1 || ledger.pinGroups.has(subset.join(","));
-  const partners = unit ? pinPartners(ledger, subset, edges) : [];
+  // A partner comes back with the rest of its unit still held for a reason the
+  // take-back may undo: npm moves it only together with them, so taken back
+  // alone it would move nothing and cost a trial (PERF-4830).
+  const partners = unit
+    ? uniqueSorted(pinPartners(ledger, subset, edges).flatMap((name) => ledger.unitOf.get(name)?.split(",") ?? [name]))
+      .filter((name) => canTakeBack(ledger, subset, name))
+    : [];
   if (partners.length > 0) {
     for (const name of partners) {
       const entry = ledger.held_back.find((held) => held.name === name && PIN_PARTNER_REASONS.has(held.reason));
@@ -650,9 +671,13 @@ export function settleRepairFailure (ledger, n, subset, detail, edges = []) {
 // may be taken back to be tried with it (see settleRepairFailure).
 function pinPartners (ledger, subset, edges) {
   const targets = uniqueSorted(edges.map((edge) => edge.split(" -> ").at(-1)));
-  return targets.filter((name) => !subset.includes(name) && !ledger.pinRetried.has(name) && !ledger.stranded.has(name)
+  return targets.filter((name) => canTakeBack(ledger, subset, name));
+}
+
+function canTakeBack (ledger, subset, name) {
+  return !subset.includes(name) && !ledger.pinRetried.has(name) && !ledger.stranded.has(name)
     && !ledger.culprits.some((entry) => entry.name === name) && !ledger.accepted.some((entry) => entry.name === name)
-    && ledger.held_back.some((held) => held.name === name && PIN_PARTNER_REASONS.has(held.reason)));
+    && ledger.held_back.some((held) => held.name === name && PIN_PARTNER_REASONS.has(held.reason));
 }
 
 // `npm audit fix` exiting 1 means "unresolved vulnerabilities remain" - the
@@ -2079,6 +2104,7 @@ function trial (ctx, requested) {
   const { ledger } = ctx;
   const subset = holdStranded(ledger, pruneSubset(ledger, requested));
   if (subset.length === 0) { return; }
+  registerIfOneUnit(ledger, subset);
   ctx.trialN += 1;
   const n = ctx.trialN;
   log(`dep-bisect: trial ${n}: ${subset.join(",")}`);

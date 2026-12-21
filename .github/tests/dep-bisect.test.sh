@@ -213,7 +213,22 @@ case "${1:-}" in
     done
     for n in ${names[@]+"${names[@]}"}; do
       v=$(lookup_version "$n")
-      [ -n "$v" ] && bump_version "$n" "$v"
+      [ -n "$v" ] || continue
+      # NPM_UPDATE_HONORS_PINS=1 - as npm does, leave a name where it is while
+      # a package this call does not move pins it exactly at its current
+      # version: `npm update @next/env` alone moves nothing while next pins it
+      # (PERF-4830, ppaas-controller#559).
+      if [ -n "${NPM_UPDATE_HONORS_PINS:-}" ]; then
+        pinners=$(jq -r --arg n "$n" '.packages[("node_modules/" + $n)].version as $cur
+          | .packages | to_entries[]
+          | select(.key | startswith("node_modules/"))
+          | select(((.value.dependencies // {}) + (.value.optionalDependencies // {}) + (.value.peerDependencies // {}))[$n] == $cur)
+          | .key | split("node_modules/") | last' package-lock.json)
+        held=""
+        for p in $pinners; do is_in_csv "$p" "$(IFS=,; echo "${names[*]}")" || held=1; done
+        [ -z "$held" ] || continue
+      fi
+      bump_version "$n" "$v"
     done
     if [ -n "${NPM_TOUCH_MANIFEST:-}" ] && [ -f "$NPM_TOUCH_MANIFEST" ]; then
       echo "// touched by npm stub" >> "$NPM_TOUCH_MANIFEST"
@@ -911,7 +926,11 @@ rc=$(NPM_VERSIONS="puppeteer-core=25.19.0" NPM_PINS="puppeteer-core@25.19.0>@pup
 check "exact pin: exit 0, not an abort" "0" "$rc"
 check "exact pin: a report, not an aborted run" "true" "$(field "$REPORT" '.outcome != "aborted"')"
 check "exact pin: npm ci never saw a lockfile out of sync" "0" "$(grep -c 'does not satisfy' "$D.out/stderr.log")"
-has "exact pin: the held trial names the edge" "node_modules/puppeteer-core -> @puppeteer/browsers" "$D.out/stderr.log"
+# Since the seeding by coupling group (PERF-4830, ppaas-controller#559) the pair
+# is one unit from the first trial, so it no longer has to fail a repair to
+# be taken back together: the log names the group instead of a broken edge.
+has "exact pin: the pair is seeded as one coupling group" "coupling group (npm moves these only together, so they are tried as one): @puppeteer/browsers, puppeteer-core" "$D.out/stderr.log"
+lacks "exact pin: no trial fails a repair over the pin" "could not repair the lockfile" "$D.out/stderr.log"
 check "exact pin: @puppeteer/browsers is accepted" "accepted" "$(bucket_of "$REPORT" "@puppeteer/browsers")"
 check "exact pin: puppeteer-core is accepted" "accepted" "$(bucket_of "$REPORT" "puppeteer-core")"
 check "exact pin: both, and only both, are accepted" "@puppeteer/browsers,puppeteer-core" \
@@ -932,7 +951,7 @@ check "broken pin pair: npm ci never saw a lockfile out of sync" "0" "$(grep -c 
 check "broken pin pair: @puppeteer/browsers is held as not-isolatable" "held:not-isolatable" "$(bucket_of "$REPORT" "@puppeteer/browsers")"
 check "broken pin pair: puppeteer-core is held as not-isolatable" "held:not-isolatable" "$(bucket_of "$REPORT" "puppeteer-core")"
 check "broken pin pair: the hold names its partner" "true" \
-  "$(field "$REPORT" '.held_back[] | select(.name == "@puppeteer/browsers") | .detail | contains("puppeteer-core each need the other")')"
+  "$(field "$REPORT" '.held_back[] | select(.name == "@puppeteer/browsers") | .detail | startswith("coupling group: @puppeteer/browsers, puppeteer-core - ")')"
 check "broken pin pair: nothing is accepted" "0" "$(field "$REPORT" '.accepted | length')"
 check "broken pin pair: nothing is convicted" "0" "$(field "$REPORT" '.culprits | length')"
 
@@ -951,6 +970,95 @@ check "pin pair and culprit: nothing is held" "0" "$(field "$REPORT" '.held_back
 check "pin pair and culprit: the pair was tried together, once" "1" \
   "$(field "$REPORT" '[.trials[] | select(.requested == "@puppeteer/browsers,puppeteer-core")] | length')"
 check "pin pair and culprit: the accepted set re-validates" "pass" "$(field "$REPORT" '.final.validated')"
+
+echo
+echo "case 22g: a parent and the child it pins exactly are tried as one, though their names sort into different halves (ppaas-controller#559)"
+# PERF-4830, ppaas-controller#559: next pins @next/env and @next/swc-* exactly,
+# typescript-eslint its @typescript-eslint/*, and an alphabetical split put
+# each scoped child in the first half and its parent in the second. npm
+# cannot move the child alone, so its half moved nothing for it and held it
+# not-reproducible; then every trial holding the parent failed its repair
+# against the held child and split again, until the budget ran out with the
+# parents never tried. Here zz-parent 2.0.0 pins @aa/child 2.0.0 exactly,
+# sorted to opposite ends of the changed set.
+c22g_fixture() {
+  local dir="$1"
+  make_fixture "$dir"
+  ( cd "$dir" || exit 1
+    jq '.dependencies["zz-parent"] = "^1.0.0"' package.json > tmp.json && mv tmp.json package.json
+    jq '.packages[""].dependencies["zz-parent"] = "^1.0.0"
+        | .packages["node_modules/zz-parent"] = {"version": "1.0.0", "resolved": "https://registry/zz-parent/-/zz-parent-1.0.0.tgz", "dependencies": {"@aa/child": "1.0.0"}}
+        | .packages["node_modules/@aa/child"] = {"version": "1.0.0", "resolved": "https://registry/@aa/child/-/child-1.0.0.tgz"}' \
+      package-lock.json > tmp.json && mv tmp.json package-lock.json
+    git add -A && git -c user.email=t@t -c user.name=t commit -q -m pinned-child )
+  apply_prebisect_change "$dir" "@aa/child=2.0.0" "lodash=4.17.21" "semver=7.6.0" "zz-parent=2.0.0"
+  jq '.packages["node_modules/zz-parent"].dependencies["@aa/child"] = "2.0.0"' "$dir/package-lock.json" > "$dir/tmp.json" && mv "$dir/tmp.json" "$dir/package-lock.json"
+  mkdir -p "$dir.out"; NPM_CALLS="$dir.out/calls.txt"; : > "$NPM_CALLS"; export NPM_CALLS
+  REPORT="$dir.out/report.json"
+}
+C22G_ENV=(NPM_VERSIONS="@aa/child=2.0.0;lodash=4.17.21;semver=7.6.0;zz-parent=2.0.0" NPM_PINS="zz-parent@2.0.0>@aa/child=2.0.0" NPM_CI_EXACT_PINS=1 NPM_UPDATE_HONORS_PINS=1)
+split_pair_trials() { # trials that asked for one of the pair without the other
+  field "$1" '[.trials[] | (.requested | split(",")) as $r | select(($r | index("@aa/child")) != ($r | index("zz-parent")) and ((($r | index("@aa/child")) == null) or (($r | index("zz-parent")) == null)))] | length'
+}
+
+D="$ROOT_WORK/c22g"; c22g_fixture "$D"
+rc=$(export "${C22G_ENV[@]}" BAD_PKGS="lodash"; run_bisect "$D")
+check "pinned child: exit 0" "0" "$rc"
+has "pinned child: seeded as one coupling group" "coupling group (npm moves these only together, so they are tried as one): @aa/child, zz-parent" "$D.out/stderr.log"
+check "pinned child: no trial asked for one of the pair without the other" "0" "$(split_pair_trials "$REPORT")"
+lacks "pinned child: no trial fails a repair over the pin" "could not repair the lockfile" "$D.out/stderr.log"
+check "pinned child: @aa/child is accepted" "accepted" "$(bucket_of "$REPORT" "@aa/child")"
+check "pinned child: zz-parent is accepted" "accepted" "$(bucket_of "$REPORT" "zz-parent")"
+check "pinned child: semver is accepted" "accepted" "$(bucket_of "$REPORT" "semver")"
+check "pinned child: lodash is convicted" "culprit" "$(bucket_of "$REPORT" "lodash")"
+check "pinned child: nothing is held" "0" "$(field "$REPORT" '.held_back | length')"
+check "pinned child: the accepted set re-validates" "pass" "$(field "$REPORT" '.final.validated')"
+
+echo
+echo "case 22h: a broken parent holds the child it pins with it, and nothing else"
+D="$ROOT_WORK/c22h"; c22g_fixture "$D"
+rc=$(export "${C22G_ENV[@]}" BAD_PKGS="zz-parent"; run_bisect "$D")
+check "broken parent: exit 0" "0" "$rc"
+check "broken parent: no trial asked for one of the pair without the other" "0" "$(split_pair_trials "$REPORT")"
+check "broken parent: zz-parent is held as not-isolatable" "held:not-isolatable" "$(bucket_of "$REPORT" "zz-parent")"
+check "broken parent: @aa/child is held with it" "held:not-isolatable" "$(bucket_of "$REPORT" "@aa/child")"
+check "broken parent: the rest is accepted" "lodash,semver" "$(field "$REPORT" '[.accepted[].name] | sort | join(",")')"
+check "broken parent: nothing is convicted" "0" "$(field "$REPORT" '.culprits | length')"
+
+echo
+echo "case 22i: a package whose new version needs a convicted one is held without a trial of its own"
+# Code review on PERF-4830: B can move alone when only the head's A needs its
+# new version, so A and B are not one group - but once B is convicted, A cannot
+# move, and finding that out a trial per dependent spent the whole budget on
+# a hub like @aws-sdk/core in the #559 replay. zz-dep 2.0.0 needs aa-core 2.0.0
+# (NPM_PINS: its update brings aa-core along, as npm does); zz-dep 1.0.0 took
+# aa-core >=1.0.0, so aa-core 2.0.0 can move alone.
+c22i_fixture() {
+  local dir="$1"
+  make_fixture "$dir"
+  ( cd "$dir" || exit 1
+    jq '.dependencies["zz-dep"] = "^1.0.0" | .dependencies["aa-core"] = ">=1.0.0"' package.json > tmp.json && mv tmp.json package.json
+    jq '.packages[""].dependencies["zz-dep"] = "^1.0.0" | .packages[""].dependencies["aa-core"] = ">=1.0.0"
+        | .packages["node_modules/zz-dep"] = {"version": "1.0.0", "resolved": "https://registry/zz-dep/-/zz-dep-1.0.0.tgz", "dependencies": {"aa-core": ">=1.0.0"}}
+        | .packages["node_modules/aa-core"] = {"version": "1.0.0", "resolved": "https://registry/aa-core/-/aa-core-1.0.0.tgz"}' \
+      package-lock.json > tmp.json && mv tmp.json package-lock.json
+    git add -A && git -c user.email=t@t -c user.name=t commit -q -m hub )
+  apply_prebisect_change "$dir" "aa-core=2.0.0" "lodash=4.17.21" "semver=7.6.0" "zz-dep=2.0.0"
+  jq '.packages["node_modules/zz-dep"].dependencies["aa-core"] = "2.0.0"' "$dir/package-lock.json" > "$dir/tmp.json" && mv "$dir/tmp.json" "$dir/package-lock.json"
+  mkdir -p "$dir.out"; NPM_CALLS="$dir.out/calls.txt"; : > "$NPM_CALLS"; export NPM_CALLS
+  REPORT="$dir.out/report.json"
+}
+D="$ROOT_WORK/c22i"; c22i_fixture "$D"
+rc=$(export NPM_VERSIONS="aa-core=2.0.0;lodash=4.17.21;semver=7.6.0;zz-dep=2.0.0" NPM_PINS="zz-dep@2.0.0>aa-core=2.0.0" NPM_CI_EXACT_PINS=1 BAD_PKGS="aa-core"; run_bisect "$D")
+check "needs a culprit: exit 0" "0" "$rc"
+lacks "needs a culprit: not seeded as a group, aa-core can move alone" "coupling group" "$D.out/stderr.log"
+check "needs a culprit: aa-core is convicted" "culprit" "$(bucket_of "$REPORT" "aa-core")"
+check "needs a culprit: zz-dep is held as lockfile-unrepairable" "held:lockfile-unrepairable" "$(bucket_of "$REPORT" "zz-dep")"
+check "needs a culprit: the hold names what it needs" "true" \
+  "$(field "$REPORT" '.held_back[] | select(.name == "zz-dep") | .detail | contains("needs aa-core'"'"'s new version")')"
+has "needs a culprit: zz-dep was held without a trial" "held without a trial, needing a package held at baseline: zz-dep" "$D.out/stderr.log"
+check "needs a culprit: the rest is accepted" "lodash,semver" "$(field "$REPORT" '[.accepted[].name] | sort | join(",")')"
+check "needs a culprit: the accepted set re-validates" "pass" "$(field "$REPORT" '.final.validated')"
 
 echo
 echo "case 23: a FAILING trial that reproduced only part of its subset"

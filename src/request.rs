@@ -226,7 +226,7 @@ pub struct BuilderContext {
 
 /// Identifies the endpoint in the INFO request and outcome log lines: `endpoint=<_id> <method> <url>`, using the
 /// endpoint's evaluated tags. Formatting only happens when the log line is enabled.
-struct EndpointTags<'a>(&'a BTreeMap<String, String>);
+struct EndpointTags<'a>(&'a BTreeMap<Arc<str>, String>);
 
 impl fmt::Display for EndpointTags<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -244,7 +244,7 @@ impl fmt::Display for EndpointTags<'_> {
 /// One tag that has not been evaluated yet. It is only evaluated if the log line is enabled, so the hot path does
 /// no extra work when the level is off.
 struct TemplateTag<'a>(
-    &'a BTreeMap<String, Template>,
+    &'a BTreeMap<Arc<str>, Template<String, Regular, True>>,
     &'static str,
     &'a json::Value,
 );
@@ -254,7 +254,7 @@ impl fmt::Display for TemplateTag<'_> {
         match self
             .0
             .get(self.1)
-            .map(|t| t.evaluate(Cow::Borrowed(self.2), None))
+            .map(|t| t.evaluate(Cow::Borrowed(self.2)))
         {
             Some(Ok(value)) => f.write_str(&value),
             _ => Ok(()),
@@ -263,7 +263,10 @@ impl fmt::Display for TemplateTag<'_> {
 }
 
 /// Like [`EndpointTags`] for tags that have not been evaluated yet.
-struct EndpointTemplateTags<'a>(&'a BTreeMap<String, Template>, &'a json::Value);
+struct EndpointTemplateTags<'a>(
+    &'a BTreeMap<Arc<str>, Template<String, Regular, True>>,
+    &'a json::Value,
+);
 
 impl fmt::Display for EndpointTemplateTags<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

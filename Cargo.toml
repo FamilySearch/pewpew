@@ -26,13 +26,8 @@ clap = { version = "4", features = ["derive", "cargo", "std", "help", "usage", "
 config.workspace = true
 csv = "1"
 ctrlc = "3"
-<<<<<<< HEAD
-chrono = "0.4"
-ether.workspace = true
-=======
 jiff = "1"
-ether = { path = "./lib/either" }
->>>>>>> origin/master
+ether.workspace = true
 for_each_parallel = { path = "./lib/for_each_parallel" }
 futures.workspace = true
 futures-timer.workspace = true
@@ -57,22 +52,14 @@ tokio.workspace = true
 tokio-stream = { version = "0.1", features = ["sync", "time"] }
 url.workspace = true
 yansi = "1"
-<<<<<<< HEAD
 zip_all.workspace = true
-# https://github.com/softprops/json-env-logger/issues/6
-log = { workspace = true, features = ["kv_unstable_std"] }
-env_logger.workspace = true
-json_env_logger = { version = "0.1", features = ["iso-timestamps"] }
-=======
-zip_all = { path = "./lib/zip_all" }
 # guide/src/cli.md links the docs.rs pages for log and env_logger by major version (log/0.4, env_logger/0.11).
 # Update those links when either major version changes here.
-log = { version = "0.4", features = ["kv"] }
-env_logger = "0.11"
+log = { workspace = true, features = ["kv"] }
+env_logger.workspace = true
 # Applies RUST_LOG to structured-logger the same way env_logger does (Warn default, module directives)
 env_filter = "2"
 structured-logger = "1"
->>>>>>> origin/master
 # https://github.com/sfackler/rust-openssl/issues/1021#issuecomment-605602642
 openssl = { version = "0.10", features = ["vendored"] }
 

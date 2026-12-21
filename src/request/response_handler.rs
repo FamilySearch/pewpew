@@ -241,30 +241,35 @@ mod tests {
         super::super::test_logger::init();
         let id = "where-err";
         // `response.foo` is null, so indexing into it fails when the where clause runs
-        let select = config::Select::simple(
-            "1",
-            config::EndpointProvidesSendOptions::Force,
-            None,
-            Some("response.foo.bar == 1"),
-            None,
-        );
+        let query = config::query::Query::simple(
+            "1".to_owned(),
+            vec![],
+            Some("response.foo.bar == 1".to_owned()),
+        )
+        .unwrap();
         let (tx, _rx) = channel::channel(channel::Limit::Static(1), false, "where-err");
-        let outgoing = vec![Outgoing::new(select, ProviderOrLogger::Provider(tx))].into();
+        let outgoing = vec![Outgoing::new(
+            query,
+            config::common::ProviderSend::Force,
+            ProviderOrLogger::Provider(tx),
+        )]
+        .into();
         let (stats_tx, _stats_rx) = futures_channel::unbounded();
         let rh = ResponseHandler {
             provider_delays: ProviderDelays::new(),
             template_values: json::json!({"response": {}}).into(),
-            precheck_rr_providers: 0,
-            rr_providers: 0,
             outgoing,
             now: Instant::now(),
             stats_tx,
-            tags: Arc::new(maplit::btreemap! {"_id".into() => Template::simple(id)}),
+            tags: Arc::new(
+                maplit::btreemap! {"_id".into() => Template::new_literal(id.to_owned())},
+            ),
         };
 
         let auto_returns: Option<futures::future::Pending<_>> = None;
-        let r = block_on(rh.handle(Default::default(), auto_returns));
-        assert!(r.is_err());
+        // The where clause runs with the rest of the query in BodyHandler, so the error is reported on the one
+        // response line rather than failing the request
+        let _ = block_on(rh.handle(Default::default(), auto_returns));
 
         let lines = super::super::test_logger::info_lines(id);
         assert_eq!(lines.len(), 1, "{:?}", lines);

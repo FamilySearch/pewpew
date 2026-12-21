@@ -303,6 +303,9 @@ impl RequestMaker {
                 },
             })
             .and_then(future::ready)
+            // The bool records whether the outcome was already logged: once a response arrives, ResponseHandler
+            // or BodyHandler logs it, so a later error must not log a second outcome line
+            .map_err(|e| (e, false))
             .and_then(move |response| {
                 let rh = ResponseHandler {
                     provider_delays,
@@ -318,9 +321,9 @@ impl RequestMaker {
                 let response = hyper::Response::from_parts(head, body.boxed().map_err(std::io::Error::other).boxed());
                 debug!("RequestMaker::send_request Response<BoxBody>={:?}", response);
                 rh.handle(response, auto_returns)
-                    .map_err(TestError::from)
+                    .map_err(|e| (TestError::from(e), true))
             })
-            .or_else(move |r| {
+            .or_else(move |(r, outcome_logged)| {
                 let r = match r {
                     TestError::Recoverable(r) => r,
                     _ => return future::err(r).a(),
@@ -334,6 +337,16 @@ impl RequestMaker {
                     })
                     .collect();
                 let tags = Arc::new(tags);
+                if outcome_logged {
+                    debug!("request error after response {} error={}", EndpointTags(&tags), r);
+                } else {
+                    info!(
+                        "request failed {} elapsed={} error={}",
+                        EndpointTags(&tags),
+                        Millis(now.elapsed().as_micros() as u64),
+                        r
+                    );
+                }
                 let mut futures = Vec::new();
                 if outgoing2.iter().any(|o| o.tx.is_logger()) {
                     let error = json::json!({
@@ -352,7 +365,6 @@ impl RequestMaker {
                             futures.push(BlockSender::new(iter, tx).into_future());
                         }
                     }
-<<<<<<< HEAD
                 }
                 let time = match r {
                     RecoverableError::Timeout(t) | RecoverableError::ConnectionErr(t, _) => t,
@@ -368,75 +380,6 @@ impl RequestMaker {
                         rtt,
                         time,
                         tags,
-=======
-                }).and_then(|r| {
-                    future::ready(r)
-                })
-                // The bool records whether the outcome was already logged: once a response arrives, ResponseHandler
-                // or BodyHandler logs it, so a later error must not log a second outcome line
-                .map_err(|e| (e, false))
-                .and_then(move |response| {
-                    let rh = ResponseHandler {
-                        provider_delays,
-                        template_values,
-                        precheck_rr_providers,
-                        rr_providers,
-                        outgoing,
-                        now,
-                        stats_tx,
-                        tags,
-                    };
-                    debug!("RequestMaker::send_request Response<Incoming>={:?}", response);
-                    // Convert from a Response<Incoming> to a Response<BoxBody> to pass to handle()
-                    let (head, body) = response.into_parts();
-                    let response = hyper::Response::from_parts(head, body.boxed().map_err(std::io::Error::other).boxed());
-                    debug!("RequestMaker::send_request Response<BoxBody>={:?}", response);
-                    rh.handle(response, auto_returns)
-                        .map_err(|e| (TestError::from(e), true))
-                })
-                .or_else(move |(r, outcome_logged)| {
-                    let r = match r {
-                        TestError::Recoverable(r) => r,
-                        _ => return future::err(r).a(),
-                    };
-                    let tags = tags2
-                        .iter()
-                        .filter_map(|(k, v)| {
-                            v.evaluate(Cow::Borrowed(template_values2.as_json()), None)
-                                .ok()
-                                .map(move |v| (k.clone(), v))
-                        })
-                        .collect();
-                    let tags = Arc::new(tags);
-                    if outcome_logged {
-                        debug!("request error after response {} error={}", EndpointTags(&tags), r);
-                    } else {
-                        info!(
-                            "request failed {} elapsed={} error={}",
-                            EndpointTags(&tags),
-                            Millis(now.elapsed().as_micros() as u64),
-                            r
-                        );
-                    }
-                    let mut futures = Vec::new();
-                    if outgoing2.iter().any(|o| o.tx.is_logger()) {
-                        let error = json::json!({
-                            "msg": format!("{r}"),
-                            "code": r.code(),
-                        });
-                        template_values2.insert("error".into(), error);
-                        let template_values: Arc<_> = template_values2.0.into();
-                        for o in outgoing2.iter() {
-                            let select = o.select.clone();
-                            if let (true, Ok(iter)) =
-                                (o.tx.is_logger(), select.iter(template_values.clone()))
-                            {
-                                let iter = iter.map(|v| v.map_err(Into::into));
-                                let tx = o.tx.clone();
-                                futures.push(BlockSender::new(iter, tx).into_future());
-                            }
-                        }
->>>>>>> origin/master
                     }
                     .into(),
                 );
@@ -495,39 +438,46 @@ mod tests {
 
     /// Sends one GET request for an endpoint with this `_id` and returns its INFO lines.
     async fn send_and_get_info_lines(id: &str, url: &str) -> Vec<String> {
-        send_and_get_info_lines_with_url_tag(id, url, url, 0).await
+        send_and_get_info_lines_with_url_tag(id, url, Template::new_literal(url.to_owned())).await
     }
 
-    /// Like `send_and_get_info_lines`, with its own `url` tag template and request provider flags.
+    /// Like `send_and_get_info_lines`, with its own `url` tag template.
     async fn send_and_get_info_lines_with_url_tag(
         id: &str,
         url: &str,
-        url_tag: &str,
-        rr_providers: u16,
+        url_tag: Template<String, Regular, True>,
     ) -> Vec<String> {
         super::super::test_logger::init();
         let (stats_tx, _stats_rx) = futures_channel::unbounded();
         let rm = RequestMaker {
-            url: Template::simple(url),
+            url: Template::new_literal(url.to_owned()),
             method: Method::GET,
-            headers: Vec::new(),
-            body: BodyTemplate::None,
-            rr_providers,
+            headers: Headers::new(),
+            body: None,
             client: create_http_client(Duration::from_secs(60)).unwrap().into(),
             stats_tx,
             no_auto_returns: true,
             outgoing: Vec::new().into(),
-            precheck_rr_providers: 0,
             tags: Arc::new(maplit::btreemap! {
-                "_id".into() => Template::simple(id),
-                "method".into() => Template::simple("GET"),
-                "url".into() => Template::simple(url_tag),
+                "_id".into() => Template::new_literal(id.to_owned()),
+                "method".into() => Template::new_literal("GET".to_owned()),
+                "url".into() => url_tag,
             }),
             timeout: Duration::from_secs(120),
         };
         let r = rm.send_request(Vec::new()).await;
         assert!(r.is_ok());
         super::super::test_logger::info_lines(id)
+    }
+
+    /// Builds a template that reads provider values, the way the config's vars pass does for an endpoint tag.
+    fn provider_template(raw: &str) -> Template<String, Regular, True> {
+        let template: Template<String, Regular, config::templating::False, True> =
+            serde_yaml::from_str(raw).unwrap();
+        match template {
+            Template::PreVars { template, next, .. } => next(template).unwrap(),
+            other => panic!("expected a template that needs providers, got {:?}", other),
+        }
     }
 
     #[test]
@@ -587,8 +537,7 @@ mod tests {
             let lines = send_and_get_info_lines_with_url_tag(
                 "request-url-tag",
                 &url,
-                "${request.url.pathname}",
-                REQUEST_URL,
+                provider_template("${x:${p:request}.url.pathname}"),
             )
             .await;
             assert_eq!(lines.len(), 2, "{:?}", lines);

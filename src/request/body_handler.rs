@@ -483,21 +483,25 @@ mod tests {
         assert!(b, "receiver 3 is closed, {:?}", r);
     }
 
-    /// Fails when evaluated: `foo` is the string "bar", which cannot be indexed into
-    const PROVIDES_ERROR_SELECT: &str = "response.body.foo.bar";
+    /// Fails when evaluated: `response.body.foo.bar` is undefined in JS, so reading `baz` from it throws
+    const PROVIDES_ERROR_SELECT: &str = "response.body.foo.bar.baz";
+
+    fn select(expr: &str) -> Query {
+        Query::simple(expr.to_owned(), vec![], None).unwrap()
+    }
 
     /// Runs a BodyHandler for an endpoint with this `_id` and returns its INFO lines.
     fn body_handler_info_lines(
         id: &str,
-        selects: Vec<Select>,
+        selects: Vec<(Query, ProviderSend)>,
         result: Result<Option<json::Value>, RecoverableError>,
     ) -> Vec<String> {
         super::super::test_logger::init();
         let mut receivers = Vec::new();
         let outgoing: Vec<_> = selects
             .into_iter()
-            .map(|select| {
-                let (outgoing, rx) = create_outgoing(select);
+            .map(|(query, send)| {
+                let (outgoing, rx) = create_outgoing(query, send);
                 receivers.push(rx);
                 outgoing
             })
@@ -512,7 +516,7 @@ mod tests {
             outgoing: outgoing.into(),
             stats_tx,
             status: 200,
-            tags: Arc::new(btreemap! {"_id".into() => Template::simple(id) }),
+            tags: Arc::new(btreemap! {"_id".into() => Template::new_literal(id.to_owned()) }),
         };
         let auto_returns: Option<futures::future::Ready<()>> = None;
         let _ = block_on(bh.handle(result, auto_returns));
@@ -523,7 +527,7 @@ mod tests {
     fn logs_one_info_response_line() {
         let lines = body_handler_info_lines(
             "body-ok",
-            vec![Select::simple("1", Force, None, None, None)],
+            vec![(select("1"), ProviderSend::Force)],
             Ok(Some(json::json!({"foo": "bar"}))),
         );
         assert_eq!(lines.len(), 1, "{:?}", lines);
@@ -557,8 +561,8 @@ mod tests {
         let lines = body_handler_info_lines(
             "provides-err",
             vec![
-                Select::simple("1", Force, None, None, None),
-                Select::simple(PROVIDES_ERROR_SELECT, IfNotFull, None, None, None),
+                (select("1"), ProviderSend::Force),
+                (select(PROVIDES_ERROR_SELECT), ProviderSend::IfNotFull),
             ],
             Ok(Some(json::json!({"foo": "bar"}))),
         );
@@ -576,13 +580,7 @@ mod tests {
     fn logs_blocked_provides_error_on_its_own_line() {
         let lines = body_handler_info_lines(
             "block-err",
-            vec![Select::simple(
-                PROVIDES_ERROR_SELECT,
-                Block,
-                None,
-                None,
-                None,
-            )],
+            vec![(select(PROVIDES_ERROR_SELECT), ProviderSend::Block)],
             Ok(Some(json::json!({"foo": "bar"}))),
         );
         assert_eq!(lines.len(), 2, "{:?}", lines);

@@ -5,11 +5,7 @@ use crate::TestEndReason;
 use crate::{RunConfig, RunOutputFormat};
 
 use channel::ChannelStatsReader;
-<<<<<<< HEAD
-use chrono::{DateTime, Duration as ChronoDuration, Local, Utc};
 use config::templating::True;
-=======
->>>>>>> origin/master
 use ether::Either;
 use futures::{
     channel::mpsc::{self as futures_channel, Sender as FCSender},

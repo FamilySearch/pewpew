@@ -310,14 +310,14 @@ export function couplingGroups (basePackages, headPackages, names) {
     const [ra, rb] = [find(a), find(b)];
     if (ra !== rb) { root.set(byCodepoint(ra, rb) < 0 ? rb : ra, byCodepoint(ra, rb) < 0 ? ra : rb); }
   };
-  const pins = (key, entry) => {
+  const changedEdges = (key, entry) => {
     const name = key.split("node_modules/").at(-1);
     if (isPackageRoot(key) || !isRealEntry(entry) || !wanted.has(name)) { return []; }
     return dependencyNames(key, entry).filter((dep) => dep !== name && wanted.has(dep)).map((dep) => ({ name, dep, range: declaredRange(key, entry, dep) }));
   };
   // The base's A pins B where the head's B no longer meets it, or B is gone.
   for (const [key, entry] of Object.entries(basePackages)) {
-    for (const { name, dep, range } of pins(key, entry)) {
+    for (const { name, dep, range } of changedEdges(key, entry)) {
       if (fitsRange(basePackages, resolveIn(basePackages, key, dep), range) !== true) { continue; }
       const there = resolveIn(headPackages, key, dep);
       if (there === null ? edgeKind(key, entry, dep)?.optional !== true : fitsRange(headPackages, there, range) === false) { union(name, dep); }
@@ -325,7 +325,7 @@ export function couplingGroups (basePackages, headPackages, names) {
   }
   // B is new in the head and there for the head's A.
   for (const [key, entry] of Object.entries(headPackages)) {
-    for (const { name, dep, range } of pins(key, entry)) {
+    for (const { name, dep, range } of changedEdges(key, entry)) {
       if (edgeKind(key, entry, dep)?.optional === true) { continue; }
       if (fitsRange(headPackages, resolveIn(headPackages, key, dep), range) !== true) { continue; }
       if (resolveIn(basePackages, key, dep) === null) { union(name, dep); }
@@ -550,6 +550,22 @@ export function registerUnit (ledger, names) {
   for (const name of merged) { ledger.unitOf.set(name, merged.join(",")); }
 }
 
+// A subset completed to whole units as it is popped: every member of its units
+// that is not settled and is still waiting in another queued subset joins it,
+// and leaves that subset, so it neither runs apart from its unit nor twice. A
+// unit can grow after a subset of it was queued (a take-back merges units), and
+// the queue keeps the subsets as they were queued; completing them here keeps
+// "no trial runs part of a unit while the rest waits" in one place, whichever
+// path grew the unit (PERF-4830).
+export function expandToUnits (ledger, subset) {
+  const waiting = uniqueSorted(subset.flatMap((name) => ledger.unitOf.get(name)?.split(",") ?? []))
+    .filter((name) => !subset.includes(name) && !isTerminal(ledger, name) && ledger.queue.some((queued) => queued.includes(name)));
+  if (waiting.length === 0) { return subset; }
+  ledger.queue.splice(0, ledger.queue.length, ...ledger.queue.map((queued) => queued.filter((name) => !waiting.includes(name))).filter((queued) => queued.length > 0));
+  log(`dep-bisect: completing ${subset.join(",")} with the rest of its unit still queued: ${waiting.join(", ")}`);
+  return uniqueSorted([...subset, ...waiting]);
+}
+
 // A subset that is all of one unit, or what is left of one, is settled as a
 // pin group: registered here, before the trial, so a failure settles it whole
 // at once instead of handing it to splitIntoTwo, which can only queue the same
@@ -663,11 +679,14 @@ export function settleRepairFailure (ledger, n, subset, detail, edges = []) {
   const unit = subset.length === 1 || ledger.pinGroups.has(subset.join(","));
   // A partner comes back with the rest of its unit still held for a reason the
   // take-back may undo: npm moves it only together with them, so taken back
-  // alone it would move nothing and cost a trial (PERF-4830).
-  const partners = unit
+  // alone it would move nothing and cost a trial (PERF-4830). And with the
+  // members of its unit still waiting in another queued subset: left there,
+  // they would run first (the queue is FIFO) without the partner, the split
+  // units exist to prevent. They were never held, so they take nothing back.
+  const unitMembers = unit
     ? uniqueSorted(pinPartners(ledger, subset, edges).flatMap((name) => ledger.unitOf.get(name)?.split(",") ?? [name]))
-      .filter((name) => canTakeBack(ledger, subset, name))
     : [];
+  const partners = unitMembers.filter((name) => canTakeBack(ledger, subset, name));
   if (partners.length > 0) {
     for (const name of partners) {
       const entry = ledger.held_back.find((held) => held.name === name && PIN_PARTNER_REASONS.has(held.reason));
@@ -676,7 +695,12 @@ export function settleRepairFailure (ledger, n, subset, detail, edges = []) {
       // holdQueued puts it back as it was if the budget runs out first.
       ledger.retrying.set(name, entry);
     }
-    const group = uniqueSorted([...subset, ...partners]);
+    const queued = unitMembers.filter((name) => !subset.includes(name) && !partners.includes(name) && !isTerminal(ledger, name)
+      && ledger.queue.some((waiting) => waiting.includes(name)));
+    if (queued.length > 0) {
+      ledger.queue.splice(0, ledger.queue.length, ...ledger.queue.map((waiting) => waiting.filter((name) => !queued.includes(name))).filter((waiting) => waiting.length > 0));
+    }
+    const group = uniqueSorted([...subset, ...partners, ...queued]);
     registerUnit(ledger, group);
     ledger.queue.push(group);
   } else if (unit) {
@@ -2122,7 +2146,10 @@ function validate (ctx) {
 
 function trial (ctx, requested) {
   const { ledger } = ctx;
-  const subset = holdStranded(ledger, pruneSubset(ledger, requested), parseLock(ctx.acceptedLock, "the accepted lockfile").packages ?? {});
+  // The accepted lockfile only matters to a name that needs another (oneWayNeeds),
+  // so it is not parsed for a trial when nothing does - the common case.
+  const accepted = ledger.needs.size > 0 ? parseLock(ctx.acceptedLock, "the accepted lockfile").packages ?? {} : null;
+  const subset = holdStranded(ledger, expandToUnits(ledger, pruneSubset(ledger, requested)), accepted);
   if (subset.length === 0) { return; }
   registerIfOneUnit(ledger, subset);
   ctx.trialN += 1;

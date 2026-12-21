@@ -21,7 +21,7 @@ import process from "node:process";
 import {
   auditFixFailed, buildReport, classifyInstallFailure, couplingGroups, curationBlockedNames, curationTarballNames,
   deltaNames, dependencyNames, dirtyPathsFromPorcelain, heldBackEntry, hold, holdAcceptedAtFinalize, holdQueued, holdStranded, isCurationBlock, isTerminal,
-  lockDelta, logExcerpt, newLedger, newRangeViolations, oneWayNeeds, parseArgs, pruneSubset, queuePush, queueUnit, registerIfOneUnit, registerUnit,
+  lockDelta, logExcerpt, newLedger, newRangeViolations, oneWayNeeds, parseArgs, pruneSubset, queuePush, queueUnit, registerIfOneUnit, registerUnit, expandToUnits,
   rangeViolationsFromLs, recomputeFlags, RepairError, resolutionCandidates, resolveIn, retryNotIsolatable, revertTerminalEntries, satisfies, settleAuditFailure, settleFail, settleManifestViolation,
   workspaceGlob,
   settlePass, settleRepairFailure, settleTimeout, settleUpdateFailure, splitIntoTwo, unaccountedNames, uniqueSorted
@@ -504,6 +504,45 @@ describe("units: registerUnit and queueUnit keep a coupling group together after
     assert.deepEqual(ledger.queue, [["p", "q", "s"]]);
     assert.deepEqual(ledger.held_back, []);
     assert.deepEqual(["p", "q", "s"].map((name) => ledger.unitOf.get(name)), ["p,q,s", "p,q,s", "p,q,s"]);
+  });
+
+  it("takes back a held partner with its unit members still queued elsewhere, so none of them runs alone first", () => {
+    const ledger = newLedger(["p", "q", "s", "x"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["p", "q"]);
+    hold(ledger, "p", "not-reproducible", "moved nothing alone");
+    ledger.queue.push(["q", "x"]);
+    settleRepairFailure(ledger, 2, ["s"], "unrepairable", ["node_modules/s -> p"]);
+    assert.deepEqual(ledger.queue, [["x"], ["p", "q", "s"]]);
+    assert.ok(ledger.pinRetried.has("p"));
+    assert.ok(!ledger.pinRetried.has("q"));
+    assert.deepEqual(["p", "q", "s"].map((name) => ledger.unitOf.get(name)), ["p,q,s", "p,q,s", "p,q,s"]);
+  });
+
+  it("drops a queued subset the take-back empties", () => {
+    const ledger = newLedger(["p", "q", "s"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["p", "q"]);
+    hold(ledger, "p", "not-reproducible", "moved nothing alone");
+    ledger.queue.push(["q"]);
+    settleRepairFailure(ledger, 2, ["s"], "unrepairable", ["node_modules/s -> p"]);
+    assert.deepEqual(ledger.queue, [["p", "q", "s"]]);
+  });
+
+  it("completes a popped subset with the rest of its unit still queued, when the unit grew after it was queued", () => {
+    const ledger = newLedger(["a", "b", "c", "x"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["a", "b"]);
+    ledger.queue.push(["a", "b"], ["c", "x"]);
+    registerUnit(ledger, ["a", "c"]);
+    const popped = ledger.queue.shift();
+    assert.deepEqual(expandToUnits(ledger, popped), ["a", "b", "c"]);
+    assert.deepEqual(ledger.queue, [["x"]]);
+  });
+
+  it("leaves a subset alone when nothing else of its units is waiting, and never adds a settled member", () => {
+    const ledger = newLedger(["a", "b", "c"].map((name) => entry(name, "1", "2")));
+    registerUnit(ledger, ["a", "b", "c"]);
+    hold(ledger, "c", "curation-403", "blocked");
+    assert.deepEqual(expandToUnits(ledger, ["a", "b"]), ["a", "b"]);
+    assert.deepEqual(ledger.queue, []);
   });
 
   it("registers a subset that is all of one unit, or what is left of one, so a failure settles it whole at once", () => {

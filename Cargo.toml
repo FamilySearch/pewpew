@@ -52,6 +52,8 @@ tokio-stream = { version = "0.1", features = ["sync", "time"] }
 url = "2"
 yansi = "1"
 zip_all = { path = "./lib/zip_all" }
+# guide/src/cli.md links the docs.rs pages for log and env_logger by major version (log/0.4, env_logger/0.11).
+# Update those links when either major version changes here.
 log = { version = "0.4", features = ["kv"] }
 env_logger = "0.11"
 # Applies RUST_LOG to structured-logger the same way env_logger does (Error default, module directives)

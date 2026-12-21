@@ -342,8 +342,11 @@ export function couplingGroups (basePackages, headPackages, names) {
 // so that once B is held or convicted at its baseline version, every A that
 // needs it is settled without a trial (holdStranded) - otherwise each one
 // fails its repair in a trial of its own, and a hub like @aws-sdk/core with
-// twenty dependents spends the budget on them. Name -> sorted names.
-export function oneWayNeeds (basePackages, headPackages, names) {
+// twenty dependents spends the budget on them. Name -> sorted names; `edges`,
+// when given, gets each need's declared ranges and whether it is a peer, under
+// "<name> -> <dep>", so holdStranded can tell a need the repair can still meet
+// by nesting another accepted copy from one it cannot.
+export function oneWayNeeds (basePackages, headPackages, names, edges = null) {
   const wanted = new Set(names);
   const needs = new Map();
   for (const [key, entry] of Object.entries(headPackages)) {
@@ -356,6 +359,7 @@ export function oneWayNeeds (basePackages, headPackages, names) {
       const before = resolveIn(basePackages, key, dep);
       if (before !== null && fitsRange(basePackages, before, range) === false) {
         needs.set(name, uniqueSorted([...(needs.get(name) ?? []), dep]));
+        if (edges !== null) { edges.set(`${name} -> ${dep}`, [...(edges.get(`${name} -> ${dep}`) ?? []), { range, peer: peerKind(entry, dep) }]); }
       }
     }
   }
@@ -374,14 +378,30 @@ export function oneWayNeeds (basePackages, headPackages, names) {
 // hold is reopened by retryNotIsolatable only until it is in isolationRetried -
 // which is how settlePinGroupFail leaves a failed coupling group, so a hub held
 // in one still settles what needs it without a trial each.
-export function holdStranded (ledger, subset) {
+//
+// A need the repair can still meet does not strand: where `accepted` (the
+// accepted lockfile's packages) has an install of the needed name in every
+// range the edge declares, and no copy declares it as a peer, the repair
+// nests that install under the one that needs it (brokenEdges' standIn), so
+// the name can move. A peer is never nested, so a peer need still strands.
+//
+// Repeats on what is left until a pass holds nothing: a name held here is held
+// for good (stranded), so a name that needs it - a -> b -> a convicted core,
+// or a partner held from outside the subset - is caught by the next pass
+// rather than sent to a trial that can only fail its repair.
+export function holdStranded (ledger, subset, accepted = null) {
   const final = (entry) => !PIN_PARTNER_REASONS.has(entry.reason) || ledger.stranded.has(entry.name)
     || (ledger.pinRetried.has(entry.name) && (entry.reason !== "not-isolatable" || ledger.isolationRetried.has(entry.name)));
   const settledAtBase = (name) => ledger.culprits.find((entry) => entry.name === name)
     ?? ledger.held_back.find((entry) => entry.name === name && final(entry));
+  const nestable = (name, dep) => {
+    const declared = ledger.needEdges?.get(`${name} -> ${dep}`) ?? [];
+    return accepted !== null && declared.length > 0
+      && declared.every(({ range, peer }) => peer === null && standIn(accepted, dep, range, null) !== null);
+  };
   const blocks = new Map();
   for (const name of subset) {
-    const blocker = (ledger.needs.get(name) ?? []).map(settledAtBase).find((entry) => entry !== undefined);
+    const blocker = (ledger.needs.get(name) ?? []).filter((dep) => !nestable(name, dep)).map(settledAtBase).find((entry) => entry !== undefined);
     if (blocker !== undefined) { blocks.set(name, blocker); }
   }
   if (blocks.size === 0) { return subset; }
@@ -410,7 +430,7 @@ export function holdStranded (ledger, subset) {
     hold(ledger, name, "lockfile-unrepairable", `its new version needs ${by.name}'s new version${via}, and ${by.name} stays at baseline (${reason}), so it cannot move`);
   }
   log(`dep-bisect: held without a trial, needing a package held at baseline: ${stranded.join(", ")}`);
-  return subset.filter((name) => !follows.has(name));
+  return holdStranded(ledger, subset.filter((name) => !follows.has(name)), accepted);
 }
 
 // Paths `git status --porcelain` lists, other than the lockfile itself. -uall
@@ -477,7 +497,7 @@ export function newRangeViolations (current, atBaseline) {
 // accepted/culprits/held_back/trials are the report's buckets; queue is the
 // FIFO of subsets (arrays of names) still to try.
 export function newLedger (changed) {
-  return { changed, accepted: [], culprits: [], held_back: [], trials: [], queue: [], timedOutOnce: new Set(), failedWithCoMovers: new Map(), isolationRetried: new Set(), failedDeltas: new Set(), retrying: new Map(), pinGroups: new Set(), unitOf: new Map(), needs: new Map(), stranded: new Set(), pinRetried: new Set(), pinGroupInstallRetried: new Set() };
+  return { changed, accepted: [], culprits: [], held_back: [], trials: [], queue: [], timedOutOnce: new Set(), failedWithCoMovers: new Map(), isolationRetried: new Set(), failedDeltas: new Set(), retrying: new Map(), pinGroups: new Set(), unitOf: new Map(), needs: new Map(), needEdges: new Map(), stranded: new Set(), pinRetried: new Set(), pinGroupInstallRetried: new Set() };
 }
 
 export function isTerminal (ledger, name) {
@@ -2102,7 +2122,7 @@ function validate (ctx) {
 
 function trial (ctx, requested) {
   const { ledger } = ctx;
-  const subset = holdStranded(ledger, pruneSubset(ledger, requested));
+  const subset = holdStranded(ledger, pruneSubset(ledger, requested), parseLock(ctx.acceptedLock, "the accepted lockfile").packages ?? {});
   if (subset.length === 0) { return; }
   registerIfOneUnit(ledger, subset);
   ctx.trialN += 1;
@@ -2332,7 +2352,7 @@ function run (ctx) {
         log(`dep-bisect: coupling group (npm moves these only together, so they are tried as one): ${group.join(", ")}`);
       }
     }
-    ctx.ledger.needs = oneWayNeeds(baseLock.packages, prLock.packages, allNames);
+    ctx.ledger.needs = oneWayNeeds(baseLock.packages, prLock.packages, allNames, ctx.ledger.needEdges);
     const ordered = [...allNames].sort((a, b) => byCodepoint(ctx.ledger.unitOf.get(a), ctx.ledger.unitOf.get(b)) || byCodepoint(a, b));
     for (const half of splitIntoTwo(ordered, ctx.ledger)) { queuePush(ctx.ledger, half); }
   }

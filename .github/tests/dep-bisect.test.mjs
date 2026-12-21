@@ -598,6 +598,47 @@ describe("oneWayNeeds and holdStranded: a package needing one held at baseline i
     assert.match(ledger.held_back.find((h) => h.name === "dep").detail, /needs hub's new version.*held back: not-isolatable/);
   });
 
+  it("records each need's range and whether it is a peer, for the hold-time check", () => {
+    const base = lockOf({ "@aws-sdk/client-s3@3.900.0": { dependencies: { "@aws-sdk/core": "^3.900.0" } }, "@aws-sdk/core@3.900.0": {} });
+    const head = lockOf({ "@aws-sdk/client-s3@3.982.0": { dependencies: { "@aws-sdk/core": "^3.982.2" } }, "@aws-sdk/core@3.982.2": {} });
+    const edges = new Map();
+    oneWayNeeds(base, head, deltaNames(lockDelta({ packages: base }, { packages: head })), edges);
+    assert.deepEqual([...edges], [["@aws-sdk/client-s3 -> @aws-sdk/core", [{ range: "^3.982.2", peer: null }]]]);
+  });
+
+  const strandedOn = (peer, accepted) => {
+    const ledger = newLedger([entry("core", "1.0.0", "2.0.0"), entry("client", "1.0.0", "2.0.0")]);
+    ledger.needs.set("client", ["core"]);
+    ledger.needEdges.set("client -> core", [{ range: "^2.0.0", peer }]);
+    ledger.culprits.push({ ...entry("core", "1.0.0", "2.0.0"), reason: "validate-failed" });
+    return { ledger, left: holdStranded(ledger, ["client"], accepted) };
+  };
+
+  it("does not strand a need the repair can meet by nesting another accepted copy in range", () => {
+    const { ledger, left } = strandedOn(null, lockOf({ "core@1.0.0": {}, "tool@1.0.0": {}, "tool/node_modules/core@2.0.0": {} }));
+    assert.deepEqual(left, ["client"]);
+    assert.deepEqual(ledger.held_back, []);
+  });
+
+  it("still strands a peer need, which the repair never nests, and a need no accepted copy is in range for", () => {
+    const nested = lockOf({ "core@1.0.0": {}, "tool@1.0.0": {}, "tool/node_modules/core@2.0.0": {} });
+    assert.deepEqual(strandedOn("required", nested).left, []);
+    const { ledger, left } = strandedOn(null, lockOf({ "core@1.0.0": {} }));
+    assert.deepEqual(left, []);
+    assert.deepEqual(ledger.held_back.map((h) => [h.name, h.reason]), [["client", "lockfile-unrepairable"]]);
+  });
+
+  it("follows a chain to a fixed point: a needs b, b needs a convicted core, so both are held", () => {
+    const ledger = newLedger(["core", "a", "b", "c", "lodash"].map((name) => entry(name, "1", "2")));
+    ledger.needs.set("a", ["b"]);
+    ledger.needs.set("b", ["c"]);
+    ledger.needs.set("c", ["core"]);
+    ledger.culprits.push({ ...entry("core", "1", "2"), reason: "validate-failed" });
+    assert.deepEqual(holdStranded(ledger, ["a", "b", "c", "lodash"]), ["lodash"]);
+    assert.deepEqual(ledger.held_back.map((h) => h.name).sort(), ["a", "b", "c"]);
+    assert.match(ledger.held_back.find((h) => h.name === "a").detail, /needs b's new version.*b stays at baseline \(held back: lockfile-unrepairable\)/);
+  });
+
   it("does not strand on a hold the pin-partner take-back may still undo, and never takes a stranded name back", () => {
     const ledger = newLedger([entry("child", "1", "2"), entry("parent", "1", "2"), entry("other", "1", "2")]);
     ledger.needs.set("parent", ["child"]);

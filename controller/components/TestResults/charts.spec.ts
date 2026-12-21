@@ -15,11 +15,11 @@ vi.mock("@fs/hdr-histogram-wasm", () => {
   return { HDRHistogram: vi.fn(makeHist) };
 });
 vi.mock("chart.js", () => {
-  function MockChart () {
+  function MockChart (_el: unknown, config?: { data?: unknown }) {
     return {
       destroy: vi.fn(),
       update: vi.fn(),
-      data: { datasets: [] },
+      data: config?.data ?? { datasets: [] },
       getDatasetMeta: vi.fn(() => ({ hidden: false }))
     };
   }
@@ -45,7 +45,7 @@ vi.mock("chart.js", () => {
   };
 });
 
-import { CHART_POINT_EVENT, RTT, allErrorsChart, chartPointDetails, clickDetailsPlugin, crosshairPlugin, error5xxChart, errorColors, externalTooltipHandler, externalTooltipPlugin, isolatedSampleRadius, medianDurationChart, mergeAgentColors, paint, restyleCharts, tooltipFooter, tooltipLabelShortener, tooltipRowFilter, tooltipRowSort, totalCalls, worst5PercentChart } from "./charts";
+import { CHART_POINT_EVENT, RTT, allErrorsChart, chartPointDetails, clickDetailsPlugin, crosshairPlugin, error5xxChart, errorColors, externalTooltipHandler, externalTooltipPlugin, isErrorStatus, isolatedSampleRadius, medianDurationChart, mergeAgentColors, paint, requestFailureCount, requestFailureKind, restyleCharts, tooltipFooter, tooltipLabelShortener, tooltipRowFilter, tooltipRowSort, totalCalls, worst5PercentChart } from "./charts";
 import { darkColors, errorPalettes, lightColors, seriesPalettes, setTheme } from "../../src/theme/tokens";
 import { Chart } from "chart.js";
 import { DataPoint } from "./model";
@@ -272,6 +272,149 @@ describe("charts", () => {
     it("returns a chart for empty endpoints", () => {
       const chart = allErrorsChart(canvas, []);
       expect(chart).toBeDefined();
+    });
+
+    it("plots only 4xx and 5xx statuses, leaving out 2xx successes and 3xx redirects", () => {
+      const chart = allErrorsChart(canvas, [
+        ["GET /api", [makeDP({ statusCounts: { "200": 5, "201": 1, "204": 2, "301": 1, "302": 1, "304": 3, "400": 1, "404": 2, "500": 1, "503": 4 } })]]
+      ]);
+      const labels = chart.data.datasets.map((dataset) => dataset.label);
+      expect(labels).toEqual(["400 GET /api", "404 GET /api", "500 GET /api", "503 GET /api"]);
+    });
+
+    it("produces no datasets when only 2xx and 3xx codes are present", () => {
+      const chart = allErrorsChart(canvas, [
+        ["GET /api", [makeDP({ statusCounts: { "200": 5, "204": 2, "302": 1 } })]],
+        ["POST /api", [makeDP({ statusCounts: { "201": 3, "307": 1 } })]]
+      ]);
+      expect(chart.data.datasets).toEqual([]);
+    });
+
+    it("plots the error counts for each data point of the endpoint", () => {
+      const chart = allErrorsChart(canvas, [
+        ["GET /api", [
+          makeDP({ time: 1000, statusCounts: { "204": 2, "404": 1 } }),
+          makeDP({ time: 1060, statusCounts: { "204": 5 } })
+        ]]
+      ]);
+      expect(chart.data.datasets).toHaveLength(1);
+      expect(chart.data.datasets[0].data).toEqual([{ x: new Date(1000 * 1000), y: 1 }, { x: new Date(1060 * 1000), y: 0 }]);
+    });
+  });
+
+  describe("allErrorsChart request failures", () => {
+    const CONNECTION_REFUSED = "connection error: `error trying to connect: tcp connect error: Connection refused (os error 111)`";
+    const CONNECTION_CLOSED = "connection error: `connection closed before message completed`";
+    const BODY_ERROR = "body error: error reading a body from connection";
+    const PROVIDER_DELAY = "endpoint was delayed waiting for provider `sessionId`";
+    const EXPRESSION_ERROR = "indexing into json. Path was `response.body.id` at line 1 column 1";
+
+    it("shows a test with only connection failures instead of an empty chart", () => {
+      const chart = allErrorsChart(canvas, [
+        ["GET /api", [makeDP({ statusCounts: {}, testErrors: { [CONNECTION_REFUSED]: 7 } })]]
+      ]);
+      expect(chart.data.datasets.map((dataset) => dataset.label)).toEqual(["Connection errors GET /api"]);
+      expect(chart.data.datasets[0].data).toEqual([{ x: new Date(1000 * 1000), y: 7 }]);
+    });
+
+    it("groups connection and body errors into one series each and adds timeouts after the status codes", () => {
+      const chart = allErrorsChart(canvas, [
+        ["GET /api", [makeDP({
+          statusCounts: { "200": 5, "503": 1 },
+          testErrors: { [CONNECTION_REFUSED]: 2, [CONNECTION_CLOSED]: 3, [BODY_ERROR]: 1 },
+          requestTimeouts: 4
+        })]]
+      ]);
+      expect(chart.data.datasets.map((dataset) => dataset.label))
+        .toEqual(["503 GET /api", "Connection errors GET /api", "Body errors GET /api", "Timeouts GET /api"]);
+      expect(chart.data.datasets.map((dataset) => (dataset.data[0] as any).y)).toEqual([1, 5, 1, 4]);
+    });
+
+    it("leaves out provider delays and expression errors", () => {
+      const chart = allErrorsChart(canvas, [
+        ["GET /api", [makeDP({ testErrors: { [PROVIDER_DELAY]: 75, [EXPRESSION_ERROR]: 2 } })]]
+      ]);
+      expect(chart.data.datasets).toEqual([]);
+    });
+
+    it("sums each kind per time bucket and plots zero for buckets without it", () => {
+      const chart = allErrorsChart(canvas, [
+        ["GET /api", [
+          makeDP({ time: 1000, testErrors: { [CONNECTION_REFUSED]: 2, [CONNECTION_CLOSED]: 1, [PROVIDER_DELAY]: 9 } }),
+          makeDP({ time: 1060, testErrors: {}, requestTimeouts: 3 }),
+          makeDP({ time: 1120, testErrors: { [CONNECTION_CLOSED]: 4 }, requestTimeouts: 1 })
+        ]],
+        ["POST /api", [makeDP({ time: 1000, testErrors: { [BODY_ERROR]: 2 } })]]
+      ]);
+      const byLabel = Object.fromEntries(chart.data.datasets.map((dataset) => [dataset.label, dataset.data]));
+      expect(Object.keys(byLabel)).toEqual(["Connection errors GET /api", "Timeouts GET /api", "Body errors POST /api"]);
+      expect(byLabel["Connection errors GET /api"]).toEqual([
+        { x: new Date(1000 * 1000), y: 3 },
+        { x: new Date(1060 * 1000), y: 0 },
+        { x: new Date(1120 * 1000), y: 4 }
+      ]);
+      expect(byLabel["Timeouts GET /api"]).toEqual([
+        { x: new Date(1000 * 1000), y: 0 },
+        { x: new Date(1060 * 1000), y: 3 },
+        { x: new Date(1120 * 1000), y: 1 }
+      ]);
+      expect(byLabel["Body errors POST /api"]).toEqual([{ x: new Date(1000 * 1000), y: 2 }]);
+    });
+
+    it("handles data points without testErrors or requestTimeouts from older results files", () => {
+      const { testErrors: _testErrors, ...withoutTestErrors } = BASE_DP;
+      const dp = new DataPoint({ ...withoutTestErrors, statusCounts: { "200": 5, "404": 1 } } as any);
+      expect(dp.testErrors).toBeUndefined();
+      const chart = allErrorsChart(canvas, [["GET /api", [dp]]]);
+      expect(chart.data.datasets.map((dataset) => dataset.label)).toEqual(["404 GET /api"]);
+    });
+  });
+
+  describe("requestFailureKind", () => {
+    it("names connection and body errors", () => {
+      expect(requestFailureKind("connection error: `connection closed before message completed`")).toBe("Connection errors");
+      expect(requestFailureKind("body error: error reading a body from connection")).toBe("Body errors");
+    });
+
+    it("is undefined for provider delays, expression errors and other messages", () => {
+      expect(requestFailureKind("endpoint was delayed waiting for provider `sessionId`")).toBeUndefined();
+      expect(requestFailureKind("indexing into json. Path was `a.b` at line 1 column 1")).toBeUndefined();
+      expect(requestFailureKind("request timed out")).toBeUndefined();
+      expect(requestFailureKind("")).toBeUndefined();
+      expect(requestFailureKind("Connection error: `x`")).toBeUndefined();
+    });
+  });
+
+  describe("requestFailureCount", () => {
+    it("sums the counts of every message of one kind", () => {
+      const dp = makeDP({ testErrors: { "connection error: `a`": 2, "connection error: `b`": 3, "body error: c": 4 } });
+      expect(requestFailureCount(dp, "Connection errors")).toBe(5);
+      expect(requestFailureCount(dp, "Body errors")).toBe(4);
+    });
+
+    it("is zero when testErrors is missing", () => {
+      const { testErrors: _testErrors, ...withoutTestErrors } = BASE_DP;
+      expect(requestFailureCount(new DataPoint(withoutTestErrors as any), "Connection errors")).toBe(0);
+    });
+  });
+
+  describe("isErrorStatus", () => {
+    it("is false for 1xx, 2xx and 3xx statuses", () => {
+      for (const status of ["100", "200", "201", "204", "299", "301", "302", "304", "399"]) {
+        expect(isErrorStatus(status), status).toBe(false);
+      }
+    });
+
+    it("is true for 4xx and 5xx statuses", () => {
+      for (const status of ["400", "401", "404", "429", "499", "500", "502", "503", "599"]) {
+        expect(isErrorStatus(status), status).toBe(true);
+      }
+    });
+
+    it("is false for values that are not whole numbers", () => {
+      for (const status of ["", " ", "abc", "4xx", "404.5", "-500", " 500", "500 ", "5e2", "NaN"]) {
+        expect(isErrorStatus(status), JSON.stringify(status)).toBe(false);
+      }
     });
   });
 });

@@ -301,7 +301,11 @@ null) and `survey` (a path, or null). Then, per project:
 - `bisectReport` → `dep-bisect-report-<slug>.json`: `outcome`, `accepted`,
   `culprits`, `held_back`, `trials`, `final`, `budget`, `baseline`. Every
   package that changed is in exactly one of `accepted`, `culprits` or
-  `held_back`.
+  `held_back` (with a `reason`); the bisect exits non-zero rather than hand
+  you a report where that is not true. Each culprit records its lockfile
+  `path` and its `from`/`to`, and in `copies` every copy of it the convicting
+  trial moved (`path`, `from`, `to`) - usually one, more when a nested copy
+  moved too.
 
 Every wrapper takes the **project path** first (`.` or
 `guide/results-viewer-react`). You are judged only by what you hand to the
@@ -345,11 +349,25 @@ every culprit at baseline. For **each** culprit in that project:
    a human.
 2. Re-apply that one update on top of the checkpoint:
    `.github/scripts/dep-npm-update.sh <project> <culprit>`, then confirm
-   it moved: `jq -r '.packages["node_modules/<culprit>"].version'
-   <project>/package-lock.json` must equal the culprit's `to`. If it does not,
-   the update is not reproducible here (a nested transitive only `npm audit
-   fix` reaches): leave it rolled back and file the issue saying that, not
-   that the package breaks anything.
+   **every** copy in the culprit's `copies` moved, at its own `path` (not
+   `node_modules/<name>`: a culprit can be a nested or workspace copy, and the
+   copy that broke validation may not be the top-level one):
+
+   ```
+   jq -n --arg n '<culprit>' --slurpfile r .github/aw/dep-bisect-report-<slug>.json --slurpfile l <project>/package-lock.json \
+     '[$r[0].culprits[] | select(.name == $n)] as $c
+      | if ($c | length) != 1 or ($c[0].copies | length) == 0 then "no such culprit in the report"
+        else [$c[0].copies[] | select($l[0].packages[.path].version != .to) | .path] end'
+   ```
+
+   That must print `[]`. Anything else - a path, or "no such culprit in the
+   report" (check the name you typed) - means the update is not reproducible
+   here (a nested transitive only `npm audit fix` reaches, or npm landed on a
+   different in-range version): `.github/scripts/dep-checkpoint.sh restore`
+   first, so whatever the re-apply did move does not stay in the tree, then
+   leave it rolled back and file the issue saying that, not that the package
+   breaks anything. A green validation is not proof the fix worked if the
+   update never applied.
 3. Make the edit, then `.github/scripts/dep-validate.sh <project>`.
 4. Green → `.github/scripts/dep-checkpoint.sh save`, record it as **Repaired**. Red, or more
    than minimal → `.github/scripts/dep-checkpoint.sh restore`, record it as **Rolled back**
@@ -364,11 +382,13 @@ these `breaks ...` - most were never validated at all.
 
 | `reason` | What the issue should say |
 |---|---|
-| `budget-exhausted` | Never tried - the bisect ran out of budget. Needs a rerun or a manual check. |
-| `not-reproducible` | `npm update <package>` cannot reproduce the PR's move on its own (a transitive only `npm audit fix` reaches). |
-| `install-failed` | The install itself failed - quote the excerpt. Not evidence the package is broken. |
+| `budget-exhausted` | Never tried - the bisect ran out of budget first. Needs a rerun or a manual check, not a fix. |
+| `not-reproducible` | The PR moved this, but `npm update <package>` cannot reproduce that move on its own (a nested transitive only `npm audit fix` reaches, or an entry the PR removed), so it is not in the accepted set. Or, when `detail` says the trial's lockfile matched the already-validated accepted set, its trial failed with nothing moved - most likely a flaky validate; it is not convicted. |
+| `install-failed` | The install itself failed - quote the excerpt. Nothing was validated, so this is not evidence the package is broken. |
 | `audit-fix-failed` / `audit-fix-conflict` | A trial's `npm audit fix` failed or left the declared ranges, so a security fix the PR carried is missing from the accepted set. |
-| `validate-timeout` | Validation timed out twice on that subset. |
+| `validate-timeout` | Validation timed out twice on that subset - either the command is slow or the budget is too small. |
+| `lockfile-unrepairable` | The trial moved packages that need a version of an already-settled package the accepted set cannot give them - none in the range they declare - or a reverted package's required peer was moved out of its range, so the lockfile could not be made consistent without it (or `npm ci` refused the repaired one). Nothing was validated - this is not evidence the package is broken. Name the edges in `detail` and quote any npm excerpt. When `detail` says its new version needs a package that stays at baseline (convicted or held), it was held without a trial for that reason: name that package, and say this one follows it once that one can move. |
+| `not-isolatable` | Every trial of it also moved the packages named in `detail`, so it could never be tried alone, and that combination fails validation. Which one is at fault is unknown: say so, name them, and do not say this package breaks anything. When `detail` starts `coupling group:`, it names every member of a group npm moves only together (one pins another exactly, or needs its new version through a range the other's baseline falls outside: puppeteer-core and @puppeteer/browsers, next and its @next/* binaries, the @tiptap family), which cannot be tried apart at all: the group is the unit, so name it as one and leave to a human whether it needs a code fix or a range change. Otherwise `npm audit fix` brought the others along, and a human needs to try them apart. |
 | `validate-failed-at-finalize` | The accepted set failed its final re-validation and was rolled back. Needs a human first. |
 
 ### The issue budget

@@ -20,9 +20,10 @@ describe("GET /calendar (Calendar Page)", () => {
 
   describe("Interactions", () => {
     it("clicking a calendar time slot should navigate to the start test page with scheduleDate", async () => {
-      await browser.url(PAGE_CALENDAR);
+      // Use a future week so a scheduled test on the current week can't cover the slot we click
+      await browser.url(`${PAGE_CALENDAR}?defaultView=timeGridWeek&defaultDate=${FUTURE_TIMESTAMP}`);
       await assertNoPageError();
-      // FullCalendar uses timeGridWeek by default, wait for it to render (dynamically imported)
+      // Wait for the time grid to render (FullCalendar is dynamically imported)
       const slot = await $(".fc-timegrid-slot-lane", { strict: false });
       await slot.waitForExist({ timeout: 10000, timeoutMsg: "Calendar time grid did not render" });
       await slot.click();

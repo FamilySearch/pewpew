@@ -1,0 +1,46 @@
+on:
+  pull_request:
+    paths:
+      - '.github/scripts/dependency-update.mjs'
+      - '.github/tests/**'
+      - '.github/scripts/dep-bisect.mjs'
+      - '.github/scripts/dep-bisect.sh'
+      - '.github/scripts/dep-publish.sh'
+      - '.github/workflows/pr-github-scripts.yml'
+
+name: Pull Request GitHub Scripts
+permissions:
+  contents: read
+jobs:
+  dependency-update-tests:
+    name: Test dependency-update.mjs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The Node version dependency-update.yml runs the script on.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # Stubs npm, so nothing is installed and no registry is reached. Needs
+      # only node, git and jq, which the runner image ships.
+      - name: Run .github/tests/dependency-update.test.sh
+        run: bash .github/tests/dependency-update.test.sh
+  dep-bisect-tests:
+    name: Test dep-bisect.mjs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The Node version the repair agent runs the bisect on.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Unit-test the bisect's decisions (node:test)
+        run: node --test .github/tests/dep-bisect.test.mjs
+      # Real git, npm stubbed: nothing is installed and no registry is reached.
+      - name: End-to-end test dep-bisect.mjs
+        run: bash .github/tests/dep-bisect.test.sh
+      # The same cases through the wrapper the workflow actually calls.
+      - name: End-to-end test the dep-bisect.sh wrapper
+        run: DEP_BISECT=.github/scripts/dep-bisect.sh bash .github/tests/dep-bisect.test.sh
+      - name: Shellcheck the wrapper
+        run: shellcheck .github/scripts/dep-bisect.sh

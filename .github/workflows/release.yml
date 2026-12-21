@@ -115,8 +115,11 @@ jobs:
           # remove the leading "v" for subsequent usage
           version=${VERSION/v/}
           # replace the version value in Cargo.toml with the tag version (so we don't need to create extraneous commits for every preview version)
+          # awk, not sed: the macOS runners use BSD sed, which ignores GNU-only syntax without failing
           cp Cargo.toml Cargo2.toml
-          sed "0,/^version = \".*\"/s//version = \"$version\"/" Cargo2.toml > Cargo.toml
+          awk -v v="$version" '!done && /^version = "/ { $0 = "version = \"" v "\""; done = 1 } { print }' Cargo2.toml > Cargo.toml
+          # fail the build rather than ship a binary that reports the wrong version
+          grep -qx "version = \"$version\"" Cargo.toml || { echo "Failed to set version $version in Cargo.toml"; exit 1; }
 
       - name: Install Linker
         if: matrix.cross
@@ -226,10 +229,11 @@ jobs:
           # so the only version to replace is the one in [workspace.package], and running this in the
           # crate directory silently matched nothing -- every wasm asset shipped the previous
           # release's version (v0.6.1-preview6 published a config-wasm package.json saying 0.6.0).
+          # awk, not sed: the macOS runners use BSD sed, which ignores GNU-only syntax without failing
           cp Cargo.toml Cargo2.toml
-          sed "0,/^version = \".*\"/s//version = \"$version\"/" Cargo2.toml > Cargo.toml
-          echo "version = $version"
-          echo "Cargo $(grep "^version =" Cargo.toml )"
+          awk -v v="$version" '!done && /^version = "/ { $0 = "version = \"" v "\""; done = 1 } { print }' Cargo2.toml > Cargo.toml
+          # fail the build rather than ship a binary that reports the wrong version
+          grep -qx "version = \"$version\"" Cargo.toml || { echo "Failed to set version $version in Cargo.toml"; exit 1; }
 
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - run: rustup target add wasm32-unknown-unknown --toolchain stable
@@ -308,10 +312,11 @@ jobs:
           # so the only version to replace is the one in [workspace.package], and running this in the
           # crate directory silently matched nothing -- every wasm asset shipped the previous
           # release's version (v0.6.1-preview6 published a config-wasm package.json saying 0.6.0).
+          # awk, not sed: the macOS runners use BSD sed, which ignores GNU-only syntax without failing
           cp Cargo.toml Cargo2.toml
-          sed "0,/^version = \".*\"/s//version = \"$version\"/" Cargo2.toml > Cargo.toml
-          echo "version = $version"
-          echo "Cargo $(grep "^version =" Cargo.toml )"
+          awk -v v="$version" '!done && /^version = "/ { $0 = "version = \"" v "\""; done = 1 } { print }' Cargo2.toml > Cargo.toml
+          # fail the build rather than ship a binary that reports the wrong version
+          grep -qx "version = \"$version\"" Cargo.toml || { echo "Failed to set version $version in Cargo.toml"; exit 1; }
 
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - run: rustup target add wasm32-unknown-unknown --toolchain stable

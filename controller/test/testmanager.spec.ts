@@ -379,8 +379,25 @@ describe("TestManager", () => {
         const errorResponse: ErrorResponse = response as ErrorResponse;
         expect(errorResponse.status, "status").to.equal(400);
         expect(errorResponse.json, "json").to.not.equal(undefined);
-        expect(errorResponse.json.message, "json.message").to.not.equal(undefined);
-        expect(errorResponse.json.message, "json.message").to.include(BASIC_TXT_FILE2);
+        expect(errorResponse.json.message, "json.message").to.equal(
+          `Yaml File ${BASIC_YAML_WITH_FILES} is expecting files that were not provided: ${BASIC_TXT_FILE2}`
+        );
+        expect(errorResponse.json.message, "json.message").to.not.include(BASIC_TXT_FILE);
+        done();
+      }).catch((error) => done(error));
+    });
+
+    it("should fail basic with several files missing and list each", (done: Mocha.Done) => {
+      validateYamlfile(basicYamlFileWithFiles, {}, [], false, authUser1)
+      .then((response: ErrorResponse | ValidateYamlfileResult) => {
+        log("should fail basic with several files missing and list each", LogLevel.DEBUG, response);
+        expect(response, "response").to.not.equal(undefined);
+        expect(response.hasOwnProperty("json"), "has json").to.equal(true);
+        const errorResponse: ErrorResponse = response as ErrorResponse;
+        expect(errorResponse.status, "status").to.equal(400);
+        expect(errorResponse.json.message, "json.message").to.equal(
+          `Yaml File ${BASIC_YAML_WITH_FILES} is expecting files that were not provided: ${BASIC_TXT_FILE}, ${BASIC_TXT_FILE2}`
+        );
         done();
       }).catch((error) => done(error));
     });

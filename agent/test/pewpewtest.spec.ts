@@ -42,7 +42,10 @@ import {
   resetMockS3,
   resetMockSqs
 } from "./mock.js";
+import { AddressInfo } from "net";
 import { PEWPEW_PATH } from "../src/tests.js";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { createServer } from "http";
 import { expect } from "chai";
 import { getHostname } from "../src/util/util.js";
 import { join } from "path";
@@ -603,6 +606,48 @@ describe("PewPewTest", () => {
       });
     });
 
+    it("Should upload a logger file that was passed in as an additional file", async () => {
+      const loggerFile = "logger-output.csv";
+      const inputFile = "input.csv";
+      const { s3Folder } = ppaasTestId!;
+      const getKey = (filename: string) => `${s3.KEYSPACE_PREFIX}${s3Folder}/${filename}`;
+      // Same yaml, but shorter, faster, and with a logger that writes to a file
+      const basicYaml = (await readFile(join(UNIT_TEST_FILEDIR, createTestFilename), "utf-8"))
+      .replaceAll("15s", "5s")
+      .replace("30hpm", "10hps");
+      const yaml = `${basicYaml}
+loggers:
+  output:
+    select: response.status
+    to: ${loggerFile}
+`;
+      mockGetObject({ body: yaml, contentType: "text/yaml", keyMatch: getKey(createTestFilename) });
+      mockGetObject({ body: "prior run", contentType: "text/csv", keyMatch: getKey(loggerFile) });
+      mockGetObject({ body: "input", contentType: "text/csv", keyMatch: getKey(inputFile) });
+
+      // The logger only writes when it gets responses
+      const server = createServer((_request, response) => response.end("{}"));
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+      const test = new PewPewTest(new PpaasTestMessage({
+        ...expectedTestMessage,
+        envVariables: { SERVICE_URL_AGENT: `127.0.0.1:${port}` },
+        additionalFiles: [loggerFile, inputFile]
+      }));
+      try {
+        await test.launch();
+      } finally {
+        server.closeAllConnections();
+        server.close();
+      }
+
+      const status = test.getTestStatusMessage();
+      expect(status.status, `status, errors: ${JSON.stringify(status.errors)}`).to.equal(TestStatus.Finished);
+      const uploadedKeys = mockS3().commandCalls(PutObjectCommand).map((call) => call.args[0].input.Key);
+      // Once while running, and once after pewpew exits
+      expect(uploadedKeys.filter((key) => key === getKey(loggerFile)).length, "logger file uploads").to.be.greaterThan(1);
+      expect(uploadedKeys, "input file uploads").to.not.include(getKey(inputFile));
+    });
   });
 
   describe("Cleanup Method Unit Tests", () => {

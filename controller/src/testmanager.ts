@@ -499,6 +499,7 @@ export async function validateYamlfile (
     // Check the parser to make sure we have them all. Only report the files that were not uploaded.
     const missingFiles: string[] = expectedInputFiles.filter((filename) => !additionalFileNames.includes(filename));
     if (missingFiles.length > 0) {
+      log(`Yaml File ${yamlFile.originalFilename || yamlFile.filepath} is expecting files that were not provided`, LogLevel.WARN, { missingFiles, additionalFileNames });
       return { json: { message: `Yaml File ${yamlFile.originalFilename || yamlFile.filepath} is expecting files that were not provided: ${missingFiles.join(", ")}` }, status: 400 };
     }
   }

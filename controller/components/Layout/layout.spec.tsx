@@ -107,6 +107,18 @@ describe("Layout Component", () => {
       expect(screen.getByTestId("nav-brand").querySelector("h1")).toBeNull();
     });
 
+    it("gives every header SVG explicit width/height so an unstyled paint can't blow it up (PERF-5077)", () => {
+      const { container } = render(<Layout authPermission={AuthPermission.User}><span>content</span></Layout>);
+      expect(screen.getByTestId("quala-mark")).toHaveAttribute("width", "30");
+      expect(screen.getByTestId("quala-mark")).toHaveAttribute("height", "30");
+      const svgs = container.querySelectorAll("header svg");
+      expect(svgs.length).toBeGreaterThan(1);
+      for (const svg of Array.from(svgs)) {
+        expect(svg.getAttribute("width")).toMatch(/^\d+$/);
+        expect(svg.getAttribute("height")).toMatch(/^\d+$/);
+      }
+    });
+
     it("underlines the nav link for the current page", () => {
       window.history.pushState({}, "", "/calendar");
       render(<Layout authPermission={AuthPermission.User}><span>content</span></Layout>);

@@ -138,14 +138,22 @@ describe("TestNotes", () => {
       expect(screen.getByTestId("notes-collapse-button")).toBeInTheDocument();
     });
 
-    it("shows '▲ Collapse' label when expanded", () => {
+    it("shows 'Collapse' with an up chevron after it when expanded", () => {
       render(<TestNotes testData={baseTestData} initialNotesContent="" onToggle={vi.fn()} isExpanded={true} />);
-      expect(screen.getByText("▲ Collapse")).toBeInTheDocument();
+      const button = screen.getByTestId("notes-collapse-button");
+      expect(button).toHaveTextContent(/^Collapse$/);
+      expect(button).toHaveAttribute("aria-expanded", "true");
+      expect(button.lastElementChild).toHaveAttribute("data-icon", "chevron");
+      expect(button.lastElementChild).toHaveAttribute("data-expanded", "true");
     });
 
-    it("shows '▼ Expand' label when collapsed", () => {
+    it("shows 'Expand' with a down chevron after it when collapsed", () => {
       render(<TestNotes testData={baseTestData} initialNotesContent="" onToggle={vi.fn()} isExpanded={false} />);
-      expect(screen.getByText("▼ Expand")).toBeInTheDocument();
+      const button = screen.getByTestId("notes-collapse-button");
+      expect(button).toHaveTextContent(/^Expand$/);
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(button.lastElementChild).toHaveAttribute("data-icon", "chevron");
+      expect(button.lastElementChild).toHaveAttribute("data-expanded", "false");
     });
 
     it("hides editor content when isExpanded is false", () => {

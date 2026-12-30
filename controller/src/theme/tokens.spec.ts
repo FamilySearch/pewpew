@@ -1,9 +1,13 @@
 import {
+  CHEVRON_PATH,
   THEME_CHANGE_EVENT,
   THEME_STORAGE_KEY,
   chartTheme,
+  chevronUrl,
+  controlsCss,
   cssVar,
   darkColors,
+  dropdownPaddingRight,
   errorPalettes,
   getActiveTheme,
   getPreferredTheme,
@@ -47,6 +51,45 @@ describe("Quala tokens", () => {
     expect(css).toContain(`--paper: ${darkColors.paper};`);
     expect(css).toContain("@media (prefers-color-scheme: dark)");
     expect(css).toContain("--radius: 10px;");
+  });
+
+  describe("controlsCss", () => {
+    const css = controlsCss();
+
+    it("builds the chevron url with the color encoded", () => {
+      const url = chevronUrl("#5D6369");
+      expect(url.startsWith("url(\"data:image/svg+xml,")).toBe(true);
+      expect(url).toContain("%235D6369");
+      expect(decodeURIComponent(url)).toContain(`d='${CHEVRON_PATH}'`);
+    });
+
+    it("gives every dropdown the Quala Select geometry: 14px chevron, 10px in from the right, 8px gap", () => {
+      expect(dropdownPaddingRight).toBe("32px");
+      expect(css).toContain("appearance: none;");
+      expect(css).toContain("padding-right: 32px;");
+      expect(css).toContain("background-position: right 10px center;");
+      expect(css).toContain("background-size: 14px 14px;");
+    });
+
+    it("draws the select chevron in each theme's ink-500", () => {
+      expect(css).toContain(`:root select:not([multiple]) { background-image: ${chevronUrl(lightColors["ink-500"])}; }`);
+      expect(css).toContain(`[data-theme="dark"] select:not([multiple]) { background-image: ${chevronUrl(darkColors["ink-500"])}; }`);
+      expect(css).toContain(`@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) select:not([multiple]) { background-image: ${chevronUrl(darkColors["ink-500"])}; } }`);
+    });
+
+    it("replaces the solid <details> marker with the chevron after the summary text", () => {
+      expect(css).toMatch(/summary \{[^}]*list-style: none;/);
+      expect(css).toMatch(/summary::-webkit-details-marker \{\s*display: none;/);
+      expect(css).toMatch(/summary::after \{[^}]*mask: url\("data:image\/svg\+xml,/);
+      expect(css).toMatch(/details\[open\] > summary::after \{\s*transform: rotate\(180deg\);/);
+    });
+
+    it("restores the native select arrow and a visible summary chevron in forced-colors mode", () => {
+      const forced = css.slice(css.indexOf("@media (forced-colors: active)"));
+      expect(forced).not.toBe(css);
+      expect(forced).toMatch(/select:not\(\[multiple\]\) \{[^}]*appearance: auto;[^}]*background-image: none;/);
+      expect(forced).toMatch(/summary::after \{[^}]*background-color: CanvasText;/);
+    });
   });
 
   describe("stored and preferred theme", () => {

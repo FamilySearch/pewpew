@@ -30,6 +30,18 @@ describe("ExportMenu", () => {
       expect(screen.getByTestId("export-menu-toggle")).toBeInTheDocument();
     });
 
+    it("shows the chevron after the label, flipping it while the menu is open", () => {
+      render(<ExportMenu getContent={makeRef()} s3Folder="unit/test" />);
+      const toggle = screen.getByTestId("export-menu-toggle");
+      expect(toggle).toHaveTextContent(/^Export$/);
+      expect(toggle.lastElementChild).toHaveAttribute("data-icon", "chevron");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(toggle.lastElementChild).toHaveAttribute("data-expanded", "true");
+      expect(getComputedStyle(toggle).paddingRight).toBe("10px");
+    });
+
     it("dropdown is hidden initially", () => {
       render(<ExportMenu getContent={makeRef()} s3Folder="unit/test" />);
       expect(screen.queryByText("Download Markdown")).not.toBeInTheDocument();

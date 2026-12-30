@@ -4,6 +4,7 @@ import { NotesProvider, useNotesContext } from "./NotesContext";
 import React, { JSX, useCallback, useEffect, useState } from "react";
 import axios, { AxiosResponse } from "axios";
 import { AuthPermission } from "../../types";
+import { DisclosureChevron } from "../Icons";
 import ExportMenu from "./ExportMenu";
 import StatusBar from "./StatusBar";
 import ViewModeToggle from "./ViewModeToggle";
@@ -49,6 +50,9 @@ const HeaderControls = styled.div`
 `;
 
 const ActionBtn = styled.button<{ $variant?: "primary" | "danger" | "secondary" }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 16px;
   border: 1px solid ${colors.borders};
   border-radius: 6px;
@@ -302,8 +306,9 @@ function TestNotesInner ({ testData, authPermission, initialNotesContent, isExpa
             </ActionBtn>
           )}
           {onToggle && (
-            <ActionBtn data-testid="notes-collapse-button" onClick={onToggle} $variant="secondary">
-              {isExpanded ? "▲ Collapse" : "▼ Expand"}
+            <ActionBtn data-testid="notes-collapse-button" onClick={onToggle} $variant="secondary" aria-expanded={!!isExpanded}>
+              {isExpanded ? "Collapse" : "Expand"}
+              <DisclosureChevron expanded={!!isExpanded} />
             </ActionBtn>
           )}
         </HeaderControls>

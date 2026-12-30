@@ -36,15 +36,19 @@ const TEST_STATUS_REFRESH_DELAY: number = Number(process.env.TEST_STATUS_REFRESH
 const TEST_ERRORS_MAX_DISPLAYED: number = Number(process.env.TEST_ERRORS_MAX_DISPLAYED) || 20;
 const TEST_ERRORS_MAX_LINE_LENGTH: number = Number(process.env.TEST_ERRORS_MAX_LINE_LENGTH) || 200;
 
+// These wrappers nest several deep around the test info card. Div's 1px padding added up at every
+// level and pulled the card in from the edges the results below share, so they carry no padding.
 const TestStatusDiv = styled(Div)`
   flex-flow: row wrap;
   flex: initial;
+  padding: 0;
 `;
 const TestStatusSection = styled(Div)`
   flex-flow: column;
   flex: 1;
   text-align: center;
   justify-content: flex-start;
+  padding: 0;
 `;
 const TestResultsContainer = styled.div`
   width: 100%;

@@ -1,6 +1,8 @@
 import {
   THEME_CHANGE_EVENT,
   THEME_STORAGE_KEY,
+  belowSm,
+  breakpoints,
   chartTheme,
   cssVar,
   darkColors,
@@ -9,6 +11,7 @@ import {
   getPreferredTheme,
   getStoredTheme,
   lightColors,
+  minTouchTarget,
   onThemeChange,
   seriesPalettes,
   setTheme,
@@ -37,6 +40,12 @@ describe("Quala tokens", () => {
 
   it("builds var() references", () => {
     expect(cssVar("paper")).toBe("var(--paper)");
+  });
+
+  it("matches phones (below the sm breakpoint) with belowSm", () => {
+    expect(breakpoints.sm).toBe(640);
+    expect(belowSm).toBe("(max-width: 639px)");
+    expect(minTouchTarget).toBeGreaterThanOrEqual(40);
   });
 
   it("writes light, dark and OS-preference blocks", () => {

@@ -1,7 +1,26 @@
-import { Cell, FlexTable, HtmlTable, HtmlTd, HtmlTh, HtmlTr, Row, SmallCell } from ".";
+import { Cell, FlexTable, HtmlTable, HtmlTableScroll, HtmlTd, HtmlTh, HtmlTr, Row, SmallCell } from ".";
+import { anyRule, phoneRule } from "../phoneCss.testutil";
 import { render, screen } from "@testing-library/react";
 
 describe("Table Components", () => {
+  it("HtmlTableScroll lets a wide HtmlTable scroll sideways on a phone instead of widening the page", () => {
+    render(
+      <HtmlTableScroll data-testid="table-scroll">
+        <HtmlTable data-testid="wide-table"><tbody><tr><td>cell</td></tr></tbody></HtmlTable>
+      </HtmlTableScroll>
+    );
+    const rule = phoneRule(screen.getByTestId("table-scroll"));
+    expect(rule).toContain("max-width:100%");
+    expect(rule).toContain("overflow-x:auto");
+  });
+
+  it("HtmlTable stays a table on a phone so it keeps its table semantics", () => {
+    render(<HtmlTable data-testid="wide-table"><tbody><tr><td>cell</td></tr></tbody></HtmlTable>);
+    const table = screen.getByTestId("wide-table");
+    expect(anyRule(table)).not.toContain("display:block");
+    expect(screen.getByRole("table")).toBe(table);
+  });
+
   describe("FlexTable", () => {
     it("renders children", () => {
       render(<FlexTable>Table content</FlexTable>);

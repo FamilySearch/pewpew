@@ -10,6 +10,9 @@ const config: StorybookConfig = {
     // postcss: false,
   },
   staticDirs: ["../public"],
+  // common/src/util/util.ts calls os.platform() at import time unless PEWPEW_BINARY_EXECUTABLE is set.
+  // The "os": false fallback below makes os an empty module, so define the env var to skip that call.
+  env: (envConfig) => ({ ...envConfig, PEWPEW_BINARY_EXECUTABLE: "pewpew" }),
   // In the future consider https://clacified.com/tech-science/16/how-to-set-up-storybook-v6-with-react-17
   typescript: {
     check: false,

@@ -21,7 +21,7 @@ import {
   TooltipPositionerFunction
 } from "chart.js";
 import { LogLevel, log } from "../../src/log";
-import { ThemeName, chartTheme, getActiveTheme, onThemeChange, themeColors, typeScale } from "../../src/theme/tokens";
+import { ThemeName, belowSm, chartTheme, getActiveTheme, onThemeChange, themeColors, typeScale } from "../../src/theme/tokens";
 import { DataPoint } from "./model";
 
 const TOOLTIP_ID = "pewpew-chart-tooltip";
@@ -69,6 +69,81 @@ export const crosshairPlugin = {
     ctx.lineTo(x, chartArea.bottom);
     ctx.stroke();
     ctx.restore();
+  }
+};
+
+/** Charts narrower than this (a phone, or one column of the compare view on a phone) get the narrow axis settings. */
+export const NARROW_CHART_WIDTH = 480;
+interface TickSettings { maxTicksLimit?: number; maxRotation?: number; fontSize?: number }
+/** Narrow axes: fewer, larger, unrotated ticks, so the labels neither overlap nor shrink out of reach. */
+export const NARROW_TICKS: Readonly<Record<"x" | "y", TickSettings>> = {
+  x: { maxTicksLimit: 4, maxRotation: 0, fontSize: 12 },
+  y: { maxTicksLimit: 5, fontSize: 12 }
+};
+interface TickOptions { maxTicksLimit?: number; maxRotation?: number; font?: { size?: number } }
+/** Each chart's own (wide) tick settings, and whether the narrow settings are applied right now. */
+interface TickState { saved: Partial<Record<"x" | "y", TickSettings>>; narrow: boolean }
+const tickState = new WeakMap<Chart, TickState>();
+
+/** True on a phone (viewport below the sm breakpoint). Desktop windows never get the narrow ticks. */
+function isPhoneViewport (): boolean {
+  try {
+    return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(belowSm).matches;
+  } catch {
+    return false;
+  }
+}
+
+type TickScales = Partial<Record<"x" | "y", { ticks?: TickOptions }>>;
+
+function snapshotTicks (scales: TickScales): Partial<Record<"x" | "y", TickSettings>> {
+  const saved: Partial<Record<"x" | "y", TickSettings>> = {};
+  for (const axis of ["x", "y"] as const) {
+    const ticks = scales[axis]?.ticks;
+    saved[axis] = { maxTicksLimit: ticks?.maxTicksLimit, maxRotation: ticks?.maxRotation, fontSize: ticks?.font?.size };
+  }
+  return saved;
+}
+
+/**
+ * Switches the x and y ticks to NARROW_TICKS while on a phone and the chart is narrower than
+ * NARROW_CHART_WIDTH, and back to the chart's own settings when that stops being true. Checks before
+ * every update, resizes included, but only writes the tick options when the narrow state flips, so
+ * changes made to a wide chart's ticks are left alone.
+ */
+export const responsiveTicksPlugin = {
+  id: "pewpewResponsiveTicks",
+  beforeUpdate (chart: Chart): void {
+    const scales = chart.config?.options?.scales as TickScales | undefined;
+    if (!scales) {
+      return;
+    }
+    let state = tickState.get(chart);
+    if (!state) {
+      state = { saved: {}, narrow: false };
+      tickState.set(chart, state);
+    }
+    const narrow = chart.width > 0 && chart.width < NARROW_CHART_WIDTH && isPhoneViewport();
+    if (narrow === state.narrow) {
+      return;
+    }
+    state.narrow = narrow;
+    if (narrow) {
+      // Snapshot right before going narrow, so changes made while wide come back afterwards
+      state.saved = snapshotTicks(scales);
+    }
+    for (const axis of ["x", "y"] as const) {
+      const scale = scales[axis];
+      if (!scale) {
+        continue;
+      }
+      const settings = narrow ? { ...state.saved[axis], ...NARROW_TICKS[axis] } : state.saved[axis] ?? {};
+      const ticks: TickOptions = scale.ticks ?? {};
+      ticks.maxTicksLimit = settings.maxTicksLimit;
+      ticks.maxRotation = settings.maxRotation;
+      ticks.font = { ...ticks.font, size: settings.fontSize };
+      scale.ticks = ticks;
+    }
   }
 };
 
@@ -155,7 +230,8 @@ Chart.register(
   Tooltip,
   externalTooltipPlugin,
   crosshairPlugin,
-  clickDetailsPlugin
+  clickDetailsPlugin,
+  responsiveTicksPlugin
 );
 if (Tooltip.positioners) {
   Tooltip.positioners.cursor = (_items, eventPosition) => eventPosition;

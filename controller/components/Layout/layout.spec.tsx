@@ -9,8 +9,12 @@ vi.mock("next/head", () => ({ default: ({ children }: any) => <>{children}</> })
 vi.mock("next/link", () => ({ default: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a> }));
 
 import Layout, { parseOtherControllers } from ".";
+import { belowSm, breakpoints, minTouchTarget } from "../../src/theme/tokens";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { AuthPermission } from "../../types";
+import { phoneRule } from "../phoneCss.testutil";
+import { readFileSync } from "fs";
+import { resolve } from "path";
 
 describe("Layout Component", () => {
   it("renders children", () => {
@@ -263,6 +267,38 @@ describe("Layout Component", () => {
       expect(first).toHaveFocus();
       fireEvent.keyDown(first, { key: "ArrowUp" });
       expect(second).toHaveFocus();
+    });
+  });
+
+  describe("Phone layout", () => {
+    it("makes the header controls at least 40x40px", () => {
+      render(<Layout authPermission={AuthPermission.User} otherControllers={{ Dev: { url: "https://dev.example.com/" } }}><span>content</span></Layout>);
+      const theme = phoneRule(screen.getByTestId("theme-toggle"));
+      expect(theme).toContain("width:40px");
+      expect(theme).toContain("height:40px");
+      expect(phoneRule(screen.getByTestId("env-selector"))).toContain("height:40px");
+      expect(phoneRule(screen.getByText("Yaml Creator"))).toContain("min-height:40px");
+    });
+
+    describe("global styles (pages/styles.css)", () => {
+      const styles = readFileSync(resolve(__dirname, "../../pages/styles.css"), "utf8");
+      const phone = styles.slice(styles.indexOf(`@media ${belowSm}`));
+
+      it("switch at the sm breakpoint token", () => {
+        expect(phone).not.toBe(styles);
+        expect(phone).toContain(`(max-width: ${breakpoints.sm - 1}px)`);
+        expect(phone).toContain(belowSm);
+      });
+
+      it("keep media, code and controls inside the screen", () => {
+        expect(phone).toMatch(/img, video, canvas, select, input, textarea \{\s*max-width: 100%;/);
+        expect(phone).toMatch(/pre \{\s*max-width: 100%;\s*overflow-x: auto;/);
+      });
+
+      it("give buttons and selects a 40px touch target", () => {
+        expect(phone).toMatch(new RegExp(`button, select[^{]*\\{\\s*min-height: ${minTouchTarget}px;`));
+        expect(phone).toMatch(new RegExp(String.raw`button, select, input\[type="button"\][^{]*\{\s*min-width: ${minTouchTarget}px;`));
+      });
     });
   });
 });

@@ -45,8 +45,8 @@ vi.mock("chart.js", () => {
   };
 });
 
-import { CHART_POINT_EVENT, RTT, allErrorsChart, chartPointDetails, clickDetailsPlugin, crosshairPlugin, error5xxChart, errorColors, externalTooltipHandler, externalTooltipPlugin, isErrorStatus, isolatedSampleRadius, medianDurationChart, mergeAgentColors, paint, requestFailureCount, requestFailureKind, restyleCharts, tooltipFooter, tooltipLabelShortener, tooltipRowFilter, tooltipRowSort, totalCalls, worst5PercentChart } from "./charts";
-import { darkColors, errorPalettes, lightColors, seriesPalettes, setTheme } from "../../src/theme/tokens";
+import { CHART_POINT_EVENT, NARROW_CHART_WIDTH, NARROW_TICKS, RTT, allErrorsChart, chartPointDetails, clickDetailsPlugin, crosshairPlugin, error5xxChart, errorColors, externalTooltipHandler, externalTooltipPlugin, isErrorStatus, isolatedSampleRadius, medianDurationChart, mergeAgentColors, paint, requestFailureCount, requestFailureKind, responsiveTicksPlugin, restyleCharts, tooltipFooter, tooltipLabelShortener, tooltipRowFilter, tooltipRowSort, totalCalls, worst5PercentChart } from "./charts";
+import { belowSm, darkColors, errorPalettes, lightColors, seriesPalettes, setTheme, typeScale } from "../../src/theme/tokens";
 import { Chart } from "chart.js";
 import { DataPoint } from "./model";
 
@@ -706,5 +706,104 @@ describe("crosshair and click details", () => {
     clickDetailsPlugin.afterEvent(detailChart(), { event: { type: "click", native: new Event("click") } as any, inChartArea: false });
     window.removeEventListener(CHART_POINT_EVENT, listener);
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("responsiveTicksPlugin", () => {
+  const originalMatchMedia = window.matchMedia;
+  const setPhone = (phone: boolean) => {
+    window.matchMedia = vi.fn((query: string) => ({ matches: phone && query === belowSm })) as any;
+  };
+  beforeEach(() => setPhone(true));
+  afterEach(() => { window.matchMedia = originalMatchMedia; });
+
+  // The endpoint charts' own tick settings (medianDurationChart and friends)
+  const endpointChart = (width: number): any => ({
+    width,
+    config: {
+      options: {
+        scales: {
+          x: { ticks: { autoSkip: true, maxTicksLimit: 6, font: { size: 11 } } },
+          y: { ticks: { autoSkip: true, maxTicksLimit: 6, font: { size: 11 } } }
+        }
+      }
+    }
+  });
+
+  it("uses fewer, larger, unrotated ticks on a phone-width chart", () => {
+    const chart = endpointChart(343);
+    responsiveTicksPlugin.beforeUpdate(chart);
+    const { x, y } = chart.config.options.scales;
+    expect(x.ticks).toMatchObject({ maxTicksLimit: 4, maxRotation: 0, font: { size: 12 }, autoSkip: true });
+    expect(y.ticks).toMatchObject({ maxTicksLimit: 5, font: { size: 12 }, autoSkip: true });
+    expect(NARROW_TICKS.x.fontSize).toBeGreaterThan(typeScale.axis.size);
+  });
+
+  it("keeps the chart's own ticks on a wide chart", () => {
+    const chart = endpointChart(NARROW_CHART_WIDTH);
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toEqual({ autoSkip: true, maxTicksLimit: 6, font: { size: 11 } });
+    expect(chart.config.options.scales.y.ticks).toMatchObject({ maxTicksLimit: 6, font: { size: 11 } });
+  });
+
+  it("restores the chart's own ticks when a narrow chart widens", () => {
+    const chart = endpointChart(320);
+    responsiveTicksPlugin.beforeUpdate(chart);
+    chart.width = 900;
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 6, maxRotation: undefined, font: { size: 11 } });
+    chart.width = 320;
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 4, maxRotation: 0, font: { size: 12 } });
+  });
+
+  it("leaves tick changes made to a wide chart between updates alone", () => {
+    setPhone(false);
+    const chart = endpointChart(900);
+    responsiveTicksPlugin.beforeUpdate(chart);
+    chart.config.options.scales.x.ticks.maxTicksLimit = 10;
+    chart.config.options.scales.y.ticks.font = { size: 14 };
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 10, font: { size: 11 } });
+    expect(chart.config.options.scales.y.ticks).toMatchObject({ maxTicksLimit: 6, font: { size: 14 } });
+  });
+
+  it("restores changes made while wide after a narrow spell", () => {
+    const chart = endpointChart(900);
+    responsiveTicksPlugin.beforeUpdate(chart);
+    chart.config.options.scales.x.ticks.maxTicksLimit = 10;
+    chart.width = 320;
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 4, maxRotation: 0, font: { size: 12 } });
+    chart.width = 900;
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 10, font: { size: 11 } });
+  });
+
+  it("keeps desktop charts unchanged even when a chart is narrow (two compare columns in a small window)", () => {
+    setPhone(false);
+    const chart = endpointChart(343);
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toEqual({ autoSkip: true, maxTicksLimit: 6, font: { size: 11 } });
+    window.matchMedia = undefined as any;
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 6, font: { size: 11 } });
+    window.matchMedia = (() => { throw new Error("no matchMedia"); }) as any;
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 6, font: { size: 11 } });
+  });
+
+  it("leaves an unsized chart (not laid out yet) alone", () => {
+    const chart = endpointChart(0);
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 6, font: { size: 11 } });
+  });
+
+  it("adds narrow ticks to a chart that set none (RTT, totalCalls) and copes with a missing axis or scales", () => {
+    const chart: any = { width: 300, config: { options: { scales: { x: {} } } } };
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 4, maxRotation: 0, font: { size: 12 } });
+    expect(chart.config.options.scales.y).toBeUndefined();
+    expect(() => responsiveTicksPlugin.beforeUpdate({ width: 300, config: { options: {} } } as any)).not.toThrow();
   });
 });

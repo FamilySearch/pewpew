@@ -27,13 +27,14 @@ import {
   StyledUl
 } from "./styled";
 import { ExcelResultRow, exportResultsToExcel } from "../../src/excelexport";
-import { HtmlTable, HtmlTd, HtmlTr } from "../Table";
+import { HtmlTable, HtmlTableScroll, HtmlTd, HtmlTr } from "../Table";
 import { LogLevel, log } from "../../src/log";
 import { MinMaxTime, bucketAnchorId, comprehensiveSort, minMaxTime, parseResultsData } from "./utils";
 import { ModalObject, TestsListModal, useEffectModal } from "../Modal";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TestData, TestManagerError, TestManagerMessage } from "../../types/testmanager";
 import axios, { AxiosResponse } from "axios";
+import { belowSm, minTouchTarget } from "../../src/theme/tokens";
 import { cloneParsedEntries, detectOverlap, mergeResults, requestCountTimeSeries } from "./merge";
 import { formatError, formatPageHref, isTestManagerMessage } from "../../src/clientutil";
 import { isAIAnalysisEnabled, useAIAnalysis } from "../AIAnalysisModal/useAIAnalysis";
@@ -175,6 +176,17 @@ const LegendItem = styled.div<{ $hidden?: boolean }>`
     width: 20px;
     height: 12px;
     border-radius: 2px;
+  }
+
+  /* Endpoint names readable and tappable on a phone; long URLs wrap instead of widening the page */
+  @media ${belowSm} {
+    min-height: ${minTouchTarget}px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+
+    span.color-box {
+      flex: none;
+    }
   }
 `;
 
@@ -2279,30 +2291,30 @@ const Endpoint = React.memo(({ bucketId, dataPoints, anchorId }: EndpointProps) 
   }, [dataPointsKey, dataPoints]); // Stable key + dataPoints for actual chart creation
 
   return (
-    <React.Fragment>
-      <EndpointDiv id={anchorId}>
-        <H3>
-          {bucketId.method} {bucketId.url}
-          <HashAnchorLink href={`#${anchorId}`} onClick={(e) => handleAnchorClick(e, anchorId)}>#</HashAnchorLink>
-        </H3>
-        <StyledUl>
-          {Object.entries(bucketId).map(([key, value]) => {
+    <EndpointDiv id={anchorId}>
+      <H3>
+        {bucketId.method} {bucketId.url}
+        <HashAnchorLink href={`#${anchorId}`} onClick={(e) => handleAnchorClick(e, anchorId)}>#</HashAnchorLink>
+      </H3>
+      <StyledUl>
+        {Object.entries(bucketId).map(([key, value]) => {
 
-            if (key !== "method" && key !== "url") {
-              return (
-                <li key={key}>
-                  {key} - {value}
-                </li>
-              );
-            }
-            return undefined; // fixes typescript error: Not all code paths return a value.
-          })}
-        </StyledUl>
-        <EndpointDiv1>
-          <h3>Endpoint Summary</h3>
-          {totalResults && <FlexRow>
-            <RttTable>
-              <h5>RTT Stats</h5>
+          if (key !== "method" && key !== "url") {
+            return (
+              <li key={key}>
+                {key} - {value}
+              </li>
+            );
+          }
+          return undefined; // fixes typescript error: Not all code paths return a value.
+        })}
+      </StyledUl>
+      <EndpointDiv1>
+        <h3>Endpoint Summary</h3>
+        {totalResults && <FlexRow>
+          <RttTable>
+            <h5>RTT Stats</h5>
+            <HtmlTableScroll>
               <HtmlTable>
                 <tbody>
                   {totalResults.stats.map(([label, stat]) => {
@@ -2315,9 +2327,11 @@ const Endpoint = React.memo(({ bucketId, dataPoints, anchorId }: EndpointProps) 
                   })}
                 </tbody>
               </HtmlTable>
-            </RttTable>
-            <EndpointDiv1>
-              <h5>HTTP Status Counts and Errors</h5>
+            </HtmlTableScroll>
+          </RttTable>
+          <EndpointDiv1>
+            <h5>HTTP Status Counts and Errors</h5>
+            <HtmlTableScroll>
               <HtmlTable>
                 <tbody>
                   {totalResults.statusCounts.map(
@@ -2337,9 +2351,11 @@ const Endpoint = React.memo(({ bucketId, dataPoints, anchorId }: EndpointProps) 
                   )}
                 </tbody>
               </HtmlTable>
-              {totalResults.otherErrors.length > 0 ? (
-                <div>
-                  <h5>Other Errors</h5>
+            </HtmlTableScroll>
+            {totalResults.otherErrors.length > 0 ? (
+              <div>
+                <h5>Other Errors</h5>
+                <HtmlTableScroll>
                   <HtmlTable>
                     <tbody>
                       {totalResults.otherErrors.map(([msg, count]) => {
@@ -2352,39 +2368,39 @@ const Endpoint = React.memo(({ bucketId, dataPoints, anchorId }: EndpointProps) 
                       })}
                     </tbody>
                   </HtmlTable>
-                </div>
-              ) : (
-                  undefined
-                )}
-            </EndpointDiv1>
-          </FlexRow>}
-        </EndpointDiv1>
-        <FlexRow>
-        <RttDiv>
-          <h3>RTT Stats</h3>
-          <ActionButton onClick={() => rttChart && toggleChart(rttChart)} disabled={!rttChart}>
-            Switch to {rttButtonDisplay}
-          </ActionButton>
-          <EndpointDiv2>
-            <CanvasBox>
-              <canvas ref={rttCanvas} />
-            </CanvasBox>
-          </EndpointDiv2>
-        </RttDiv>
-        <EndpointDiv1>
-          <h3>HTTP Status Counts and Errors</h3>
-          <ActionButton onClick={() => totalChart && toggleChart(totalChart)} disabled={!totalChart}>
-            Switch to {totalButtonDisplay}
-          </ActionButton>
-          <EndpointDiv2>
-            <CanvasBox>
-              <canvas ref={totalCanvas} />
-            </CanvasBox>
-          </EndpointDiv2>
-        </EndpointDiv1>
-      </FlexRow>
-      </EndpointDiv>
-    </React.Fragment>
+                </HtmlTableScroll>
+              </div>
+            ) : (
+                undefined
+              )}
+          </EndpointDiv1>
+        </FlexRow>}
+      </EndpointDiv1>
+      <FlexRow>
+      <RttDiv>
+        <h3>RTT Stats</h3>
+        <ActionButton onClick={() => rttChart && toggleChart(rttChart)} disabled={!rttChart}>
+          Switch to {rttButtonDisplay}
+        </ActionButton>
+        <EndpointDiv2>
+          <CanvasBox>
+            <canvas ref={rttCanvas} />
+          </CanvasBox>
+        </EndpointDiv2>
+      </RttDiv>
+      <EndpointDiv1>
+        <h3>HTTP Status Counts and Errors</h3>
+        <ActionButton onClick={() => totalChart && toggleChart(totalChart)} disabled={!totalChart}>
+          Switch to {totalButtonDisplay}
+        </ActionButton>
+        <EndpointDiv2>
+          <CanvasBox>
+            <canvas ref={totalCanvas} />
+          </CanvasBox>
+        </EndpointDiv2>
+      </EndpointDiv1>
+    </FlexRow>
+    </EndpointDiv>
   );
 });
 

@@ -1,3 +1,4 @@
+import { belowSm } from "../../src/theme/tokens";
 import styled from "styled-components";
 
 export const EndpointDiv = styled.div`
@@ -32,6 +33,12 @@ export const EndpointDiv1 = styled.div`
   display: flex;
   flex-direction: column;
   align-items: center;
+
+  /* Centered, the column would size to its widest table; cap it so HtmlTableScroll scrolls instead */
+  @media ${belowSm} {
+    max-width: 100%;
+    min-width: 0;
+  }
 `;
 
 export const RttDiv = styled(EndpointDiv1)`
@@ -42,6 +49,16 @@ export const FlexRow = styled.div`
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
+
+  @media ${belowSm} {
+    max-width: 100%;
+    min-width: 0;
+
+    & > * {
+      max-width: 100%;
+      min-width: 0;
+    }
+  }
 `;
 
 export const EndpointDiv2 = styled(FlexRow)`
@@ -51,6 +68,11 @@ export const EndpointDiv2 = styled(FlexRow)`
 export const RttTable = styled(EndpointDiv1)`
   max-width: 400px;
   margin-right: 15px;
+
+  @media ${belowSm} {
+    max-width: 100%;
+    margin-right: 0;
+  }
 `;
 
 export const StyledUl = styled.ul`

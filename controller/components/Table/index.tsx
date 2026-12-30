@@ -1,4 +1,5 @@
 import Div from "../Div";
+import { belowSm } from "../../src/theme/tokens";
 import styled from "styled-components";
 
 export const FlexTable = styled(Div)`
@@ -32,6 +33,15 @@ export const HtmlTable = styled.table`
   border-radius: var(--radius-sm);
   overflow: hidden;
   font-size: 13px;
+`;
+
+/* On a phone a wide HtmlTable scrolls sideways inside this wrapper instead of widening the page.
+   The scroll lives on the wrapper so the table keeps display: table and its table semantics. */
+export const HtmlTableScroll = styled.div`
+  @media ${belowSm} {
+    max-width: 100%;
+    overflow-x: auto;
+  }
 `;
 
 export const HtmlTh = styled.th`

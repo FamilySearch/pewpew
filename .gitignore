@@ -25,4 +25,5 @@ testmerge.json
 package-lock.json.scripting
 Cargo.lock.scripting
 CLAUDE.md
+AGENTS.md
 tsconfig.tsbuildinfo

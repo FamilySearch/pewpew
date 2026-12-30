@@ -165,6 +165,13 @@ export const typeScale = {
 
 export const layout = { headerHeight: "56px", controlHeight: "34px", contentMaxWidth: "1360px", gutter: "24px" } as const;
 
+/** Breakpoints in px. Below `sm` is a phone: the line the header and page gutters already switch at. */
+export const breakpoints = { sm: 640 } as const;
+/** Media query for phones (narrower than the sm breakpoint), for `@media ${belowSm} { ... }` in styled-components. */
+export const belowSm = `(max-width: ${breakpoints.sm - 1}px)`;
+/** Smallest tap target on a phone, in px (both width and height). */
+export const minTouchTarget = 40;
+
 const colorDeclarations = (colors: ColorSet): string =>
   Object.entries(colors).map(([token, value]) => `--${token}: ${value};`).join(" ");
 

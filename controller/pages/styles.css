@@ -105,3 +105,31 @@
 .react-datepicker__month-year-read-view--down-arrow {
   border-color: var(--ink-500);
 }
+
+/* Phones: below the sm breakpoint (breakpoints.sm in src/theme/tokens.ts, 640px; CSS files cannot
+   import it). The page never scrolls sideways: media, code and controls shrink to the screen, and
+   wide tables scroll inside a wrapper (HtmlTableScroll and the results TableContainers). Controls are at
+   least 40x40px (minTouchTarget) so they can be tapped. */
+@media (max-width: 639px) {
+  img, video, canvas, select, input, textarea {
+    max-width: 100%;
+  }
+  pre {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  button, select, input[type="button"], input[type="submit"], input[type="reset"], input[type="file"] {
+    min-height: 40px;
+  }
+  button, select, input[type="button"], input[type="submit"], input[type="reset"] {
+    min-width: 40px;
+  }
+  .fc .fc-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .fc .fc-button {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}

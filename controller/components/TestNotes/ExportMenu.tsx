@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { API_NOTES_EXPORT_FORMAT } from "../../types/pages";
+import { DisclosureChevron } from "../Icons";
 import { colors } from "./editorStyles";
+import { dropdownGeometry } from "../../src/theme/tokens";
 import { formatPageHref } from "../../src/clientutil";
 import styled from "styled-components";
 
@@ -9,8 +11,12 @@ const ExportContainer = styled.div`
   display: inline-block;
 `;
 
+// Menu button: Quala Select geometry, the chevron 10px in from the right edge with an 8px gap to the label
 const ExportBtn = styled.button`
-  padding: 6px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: ${dropdownGeometry.chevronGap}px;
+  padding: 6px ${dropdownGeometry.chevronInset}px 6px 14px;
   border: 1px solid ${colors.borders};
   border-radius: 6px;
   background: ${colors.inputBg};
@@ -133,7 +139,10 @@ export default function ExportMenu ({ getContent, s3Folder, hasNotes }: ExportMe
 
   return (
     <ExportContainer ref={containerRef}>
-      <ExportBtn data-testid="export-menu-toggle" onClick={() => setOpen(!open)}>Export &#9662;</ExportBtn>
+      <ExportBtn data-testid="export-menu-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+        Export
+        <DisclosureChevron expanded={open} />
+      </ExportBtn>
       {open && (
         <DropdownMenu>
           <MenuItem onClick={handleExportMarkdown}>Download Markdown</MenuItem>

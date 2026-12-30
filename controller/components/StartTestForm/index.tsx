@@ -18,7 +18,6 @@ import {
   EnvironmentVariablesState,
   EnvironmentVariablesUpdate
 } from "../EnvironmentVariablesList";
-import { H1, H3 } from "../Headers";
 import { LogLevel, log } from "../../src/log";
 import { PewPewVersions, VersionInitalProps } from "../PewPewVersions";
 import { QueueInitialProps, TestQueues } from "../TestQueues";
@@ -35,7 +34,9 @@ import {
 import { CheckboxButton } from "../CheckboxButton";
 import DatePicker from "react-datepicker";
 import { DropFile } from "../DropFile";
+import { EyeIcon } from "../Icons";
 import { FilesList } from "../FilesList";
+import { H1 } from "../Headers";
 import { Line } from "rc-progress";
 import { TestInfo } from "../TestInfo";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
@@ -743,13 +744,19 @@ export const StartTestForm = ({
       {previousTestData && <Row data-testid="prior-yaml-section">
         <Column>
           <Row style={{ textAlign: "left", justifyContent: "left" }}>
-            <H3>
-              View Prior Yaml File&nbsp;
-              <button data-testid="expand-yaml-button" onClick={onYamlExpand}><H3>{state.yamlFileExpand ? <>&uArr;</> : <>&dArr;</>}</H3></button>
-            </H3>
+            <ActionButton
+              type="button"
+              data-testid="expand-yaml-button"
+              onClick={onYamlExpand}
+              aria-expanded={!!state.yamlFileExpand}
+              aria-controls="prior-yaml-viewer"
+            >
+              <EyeIcon />
+              View Prior Yaml File
+            </ActionButton>
           </Row>
           {state.yamlFileExpand &&
-            <Row><YamlViewer
+            <Row id="prior-yaml-viewer"><YamlViewer
             yamlFilename={previousTestData.yamlFile}
             yamlContents={state.yamlFileContents}
             loading={state.yamlFileLoading}

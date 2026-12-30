@@ -260,6 +260,30 @@ describe("TestResultsCompare", () => {
       expect(screen.getByText("5 of 9 metrics selected")).toBeInTheDocument();
     });
 
+    it("column and metric dropdowns end in the shared chevron, flipped while open, 10px from the right edge", () => {
+      render(<TestResultsCompare baselineData={baselineData} comparisonData={comparisonData} />);
+      const metricsBtn = document.getElementById("metrics-dropdown") as HTMLElement;
+      expect(metricsBtn.lastElementChild).toHaveAttribute("data-icon", "chevron");
+      expect(metricsBtn.lastElementChild).toHaveAttribute("data-expanded", "false");
+      expect(metricsBtn).toHaveAttribute("aria-expanded", "false");
+      expect(getComputedStyle(metricsBtn).paddingRight).toBe("10px");
+      fireEvent.click(metricsBtn);
+      expect(metricsBtn.lastElementChild).toHaveAttribute("data-expanded", "true");
+      expect(metricsBtn).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(screen.getByText("Final Results Comparison"));
+      const columnsBtn = document.getElementById("show-columns-Baseline") as HTMLElement;
+      expect(columnsBtn.lastElementChild).toHaveAttribute("data-icon", "chevron");
+      expect(columnsBtn).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(columnsBtn);
+      expect(columnsBtn.lastElementChild).toHaveAttribute("data-expanded", "true");
+      expect(columnsBtn).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("pads the method filter select for its chevron", () => {
+      render(<TestResultsCompare baselineData={baselineData} comparisonData={comparisonData} />);
+      expect(getComputedStyle(document.getElementById("method-filter-compare")!).paddingRight).toBe("32px");
+    });
+
     it("toggling a metric off decrements the visible metrics count", () => {
       render(<TestResultsCompare baselineData={baselineData} comparisonData={comparisonData} />);
       // Open the metrics dropdown so its checkboxes become accessible

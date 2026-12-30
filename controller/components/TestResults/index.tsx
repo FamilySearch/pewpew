@@ -40,9 +40,11 @@ import { isAIAnalysisEnabled, useAIAnalysis } from "../AIAnalysisModal/useAIAnal
 import { Chart } from "chart.js";
 import { ChartPointOverlay } from "./ChartPointOverlay";
 import { Danger } from "../Alert";
+import { DisclosureChevron } from "../Icons";
 import { MergeSearchModal } from "./MergeSearchModal";
 import { TestResultsCompare } from "../TestResultsCompare";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
+import { dropdownPaddingRight } from "../../src/theme/tokens";
 import dynamic from "next/dynamic";
 import styled from "styled-components";
 import useThemeName from "../../src/theme/useThemeName";
@@ -227,7 +229,7 @@ const FilterDropdown = styled.div`
   }
 
   select {
-    padding: 0.4em 0.8em;
+    padding: 0.4em ${dropdownPaddingRight} 0.4em 0.8em;
     background-color: var(--surface);
     color: var(--ink-800);
     border: 1px solid var(--border);
@@ -334,6 +336,24 @@ const SectionHeading = styled.h1`
 
   &:hover a.anchor-link {
     opacity: 1;
+  }
+`;
+
+// A section heading that expands/collapses its section: the whole label is the button, chevron after it
+const DisclosureButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  svg {
+    width: 0.7em;
+    height: 0.7em;
   }
 `;
 
@@ -1931,15 +1951,16 @@ export const TestResults = React.memo(({ testData, initialResultsIndex, onResult
 
           <div id="endpoint-data">
             <SectionHeading>
-              <button
+              <DisclosureButton
+                type="button"
+                data-testid="endpoint-data-toggle"
                 onClick={() => setEndpointDataExpanded((prev) => !prev)}
-                style={{ background: "none", border: "none", cursor: "pointer", fontSize: "0.8em", padding: "0 0.3em 0 0", verticalAlign: "middle", color: "inherit" }}
                 aria-expanded={endpointDataExpanded}
                 aria-controls="endpoint-data-content"
               >
-                {endpointDataExpanded ? "▼" : "▶"}
-              </button>
-              Endpoint Data
+                Endpoint Data
+                <DisclosureChevron expanded={endpointDataExpanded} />
+              </DisclosureButton>
               <a href="#endpoint-data" className="anchor-link" onClick={(e) => handleAnchorClick(e, "endpoint-data")}>#</a>
             </SectionHeading>
           </div>

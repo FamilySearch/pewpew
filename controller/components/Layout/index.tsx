@@ -8,9 +8,10 @@ import {
   PAGE_TEST_HISTORY
 } from "../../types";
 import React, { useEffect, useRef, useState } from "react";
-import { ThemeName, setTheme, themeCss } from "../../src/theme/tokens";
+import { ThemeName, controlsCss, setTheme, themeCss } from "../../src/theme/tokens";
 import { formatAssetHref, formatPageHref, getBasePath } from "../../src/clientutil";
 import styled, { createGlobalStyle } from "styled-components";
+import { ChevronIcon } from "../Icons";
 import Head from "next/head";
 import Link from "next/link";
 import type { Route } from "next";
@@ -99,6 +100,7 @@ export const GlobalStyle = createGlobalStyle`
     border-color: var(--euc-500);
     box-shadow: 0 0 0 3px var(--euc-100);
   }
+  ${controlsCss()}
   ::placeholder {
     color: var(--ink-400);
   }
@@ -375,7 +377,6 @@ export const QualaMark = () => (
 const iconProps = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 const MoonIcon = () => <svg {...iconProps}><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>;
 const SunIcon = () => <svg {...iconProps}><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" /></svg>;
-const ChevronIcon = () => <svg {...iconProps}><path d="M6 9l6 6 6-6" /></svg>;
 const ExternalIcon = () => <svg {...iconProps}><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg>;
 const LogoutIcon = () => <svg {...iconProps}><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" /></svg>;
 

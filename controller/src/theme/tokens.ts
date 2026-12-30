@@ -180,6 +180,79 @@ export const themeCss = (): string => `
 :root { --radius: ${radii.card}; --radius-sm: ${radii.control}; --font: ${fonts.sans}; --mono: ${fonts.mono}; --hdr-h: ${layout.headerHeight}; }
 `;
 
+/** The one chevron the app uses for dropdowns and expand/collapse toggles (24x24 viewBox, stroked). */
+export const CHEVRON_PATH = "M6 9l6 6 6-6";
+
+/**
+ * Quala Select geometry: a 14px chevron sitting 10px in from the control's right edge, with an 8px
+ * gap to the value, so a dropdown's right padding is 32px.
+ */
+export const dropdownGeometry = { chevronSize: 14, chevronInset: 10, chevronGap: 8 } as const;
+export const dropdownPaddingRight = `${dropdownGeometry.chevronInset + dropdownGeometry.chevronSize + dropdownGeometry.chevronGap}px`;
+
+/** The chevron as a CSS url(), for the places an <svg> element can't go (a native <select>, ::after). */
+export const chevronUrl = (color: string): string => {
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    + `stroke='${color}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='${CHEVRON_PATH}'/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+};
+
+const selectChevron = (theme: ThemeName): string =>
+  `select:not([multiple]) { background-image: ${chevronUrl(themeColors[theme]["ink-500"])}; }`;
+
+/**
+ * Global control styles. Native selects lose the browser arrow and draw the Quala chevron with the
+ * Select geometry (a background image can't read CSS variables, so each theme gets its own color).
+ * <details> drops the solid triangle marker and shows the chevron after the summary text instead.
+ */
+export const controlsCss = (): string => `
+select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: ${dropdownPaddingRight};
+  background-repeat: no-repeat;
+  background-position: right ${dropdownGeometry.chevronInset}px center;
+  background-size: ${dropdownGeometry.chevronSize}px ${dropdownGeometry.chevronSize}px;
+  cursor: pointer;
+}
+:root ${selectChevron("light")}
+[data-theme="dark"] ${selectChevron("dark")}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) ${selectChevron("dark")} }
+summary {
+  cursor: pointer;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::after {
+  content: "";
+  display: inline-block;
+  width: ${dropdownGeometry.chevronSize}px;
+  height: ${dropdownGeometry.chevronSize}px;
+  margin-left: 6px;
+  vertical-align: -2px;
+  background-color: currentColor;
+  -webkit-mask: ${chevronUrl("#000")} center / contain no-repeat;
+  mask: ${chevronUrl("#000")} center / contain no-repeat;
+  transition: transform .15s;
+}
+details[open] > summary::after {
+  transform: rotate(180deg);
+}
+@media (forced-colors: active) {
+  :root select:not([multiple]), :root:not([data-theme="light"]) select:not([multiple]) {
+    appearance: auto;
+    -webkit-appearance: auto;
+    background-image: none;
+  }
+  summary::after {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}
+`;
+
 export const THEME_STORAGE_KEY = "quala-theme";
 export const THEME_CHANGE_EVENT = "quala-theme-change";
 

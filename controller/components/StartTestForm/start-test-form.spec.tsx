@@ -11,6 +11,7 @@ vi.mock("react-datepicker", () => ({ default: () => <input data-testid="date-pic
 
 import { AuthPermission, AuthPermissions, PreviousTestData } from "../../types";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ActionButton } from "../LinkButton";
 import { QueueInitialProps } from "../TestQueues";
 import StartTestForm from ".";
 import { TestStatus } from "@fs/ppaas-common/dist/types";
@@ -259,6 +260,34 @@ describe("StartTestForm Component", () => {
       />
     );
     expect(screen.getByTestId("prior-yaml-section")).toBeInTheDocument();
+  });
+
+  it("shows View Prior Yaml File as a Quala button with an eye icon", () => {
+    const previousTestData: PreviousTestData = {
+      testId: "test20240115T120000000",
+      s3Folder: "test/20240115T120000000",
+      status: TestStatus.Finished,
+      startTime: new Date("2024-01-15T12:00:00Z").getTime(),
+      lastChecked: "2024-01-15T13:00:00Z",
+      yamlFile: "load-test.yaml",
+      environmentVariables: {}
+    };
+    render(
+      <StartTestForm
+        queueInitialProps={defaultQueueProps}
+        versionInitalProps={defaultVersionProps}
+        authPermissions={defaultAuthPermissions}
+        previousTestData={previousTestData}
+      />
+    );
+    const button = screen.getByTestId("expand-yaml-button");
+    expect(button).toHaveTextContent(/^View Prior Yaml File$/);
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button.querySelector("svg[data-icon='eye']")).not.toBeNull();
+    // The shared Quala button: the same generated class as a plain ActionButton
+    render(<ActionButton data-testid="reference-action-button">Reference</ActionButton>);
+    expect(button.className).toBe(screen.getByTestId("reference-action-button").className);
   });
 
   describe("Download Test Files on a rerun", () => {

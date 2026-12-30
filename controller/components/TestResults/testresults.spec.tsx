@@ -28,6 +28,8 @@ vi.mock("chart.js", () => {
       destroy: vi.fn(),
       update: vi.fn(),
       data: { datasets: [] },
+      // Read by the endpoint charts once Endpoint Data is expanded
+      config: { options: {} },
       getDatasetMeta: vi.fn(() => ({ hidden: false }))
     };
   }
@@ -86,6 +88,16 @@ describe("Test Result Component", () => {
     };
     render(<TestResults testData={oneResult} />);
     expect(screen.getByTestId("results-select")).toBeInTheDocument();
+  });
+
+  it("leaves Quala Select room for the chevron on the right of the results file select", () => {
+    const oneResult: TestData = {
+      ...noResult,
+      resultsFileLocation: ["unittest/20200424T191934978/stats-test.json"],
+      status: TestStatus.Finished
+    };
+    render(<TestResults testData={oneResult} />);
+    expect(getComputedStyle(screen.getByTestId("results-select")).paddingRight).toBe("32px");
   });
 
   it("should render Select Result File option for each results file", () => {
@@ -298,6 +310,22 @@ describe("Test Result Component", () => {
       await initialLoad();
       expect(screen.queryByText("AI Insights")).not.toBeInTheDocument();
       expect(screen.queryByText("🤖 AI Analysis")).not.toBeInTheDocument();
+    });
+
+    it("toggles Endpoint Data from its label, with the chevron after the text", async () => {
+      render(<TestResults testData={runningTest} />);
+      await initialLoad();
+      const toggle = screen.getByTestId("endpoint-data-toggle");
+      expect(toggle).toHaveTextContent(/^Endpoint Data$/);
+      expect(toggle.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+      expect(toggle.lastElementChild).toHaveAttribute("data-icon", "chevron");
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(toggle.lastElementChild).toHaveAttribute("data-expanded", "false");
+      expect(document.getElementById("endpoint-data-content")).toBeNull();
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(toggle.lastElementChild).toHaveAttribute("data-expanded", "true");
+      expect(document.getElementById("endpoint-data-content")).not.toBeNull();
     });
 
     it("shows AI Insights once results load when AI Analysis is enabled", async () => {

@@ -16,10 +16,12 @@ import { ExcelResultRow, exportResultsToExcel } from "../../src/excelexport";
 import { LogLevel, log } from "../../src/log";
 import { MinMaxTime, compareEndpointAnchorId, minMaxTime } from "../TestResults/utils";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { dropdownGeometry, dropdownPaddingRight } from "../../src/theme/tokens";
 import { isAIAnalysisEnabled, useAIAnalysis } from "../AIAnalysisModal/useAIAnalysis";
 import { Chart } from "chart.js";
 import { ChartBox } from "../TestResults/styled";
 import { Danger } from "../Alert";
+import { DisclosureChevron } from "../Icons";
 import dynamic from "next/dynamic";
 import { formatError } from "../../src/clientutil";
 import styled from "styled-components";
@@ -166,7 +168,7 @@ const FilterDropdown = styled.div`
   }
 
   select {
-    padding: 0.4em 0.8em;
+    padding: 0.4em ${dropdownPaddingRight} 0.4em 0.8em;
     background-color: var(--surface);
     color: var(--ink-800);
     border: 1px solid var(--border);
@@ -310,9 +312,10 @@ const ColumnSelect = styled.div`
   }
 `;
 
+// Quala Select geometry: the chevron sits 10px in from the right edge
 const DropdownButton = styled.button`
   flex: 1;
-  padding: 0.5em 0.75em;
+  padding: 0.5em ${dropdownGeometry.chevronInset}px 0.5em 0.75em;
   background-color: var(--surface);
   color: var(--ink-800);
   border: 1px solid var(--border);
@@ -334,9 +337,9 @@ const DropdownButton = styled.button`
     border-color: var(--euc-600);
   }
 
-  .arrow {
-    margin-left: 0.5em;
-    font-size: 8px;
+  svg {
+    margin-left: ${dropdownGeometry.chevronGap}px;
+    color: var(--ink-500);
   }
 `;
 
@@ -943,9 +946,9 @@ const FinalResultsTable: React.FC<TableProps> = ({ displayData, fileLabel = "Res
       </DownloadButton>
       <ColumnSelect className="column-select-container">
         <label htmlFor={`show-columns-${fileLabel}`}>Show Columns:</label>
-        <DropdownButton id={`show-columns-${fileLabel}`} onClick={() => setDropdownOpen(!dropdownOpen)} type="button">
+        <DropdownButton id={`show-columns-${fileLabel}`} onClick={() => setDropdownOpen(!dropdownOpen)} type="button" aria-expanded={dropdownOpen}>
           <span>{visibleCount} of 14 columns selected</span>
-          <span className="arrow">{dropdownOpen ? "▲" : "▼"}</span>
+          <DisclosureChevron expanded={dropdownOpen} />
         </DropdownButton>
         <DropdownMenu $isOpen={dropdownOpen}>
           <DropdownItem>
@@ -1611,9 +1614,9 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           </p>
           <ColumnSelect className="metric-select-container">
             <label htmlFor="metrics-dropdown">Show Metrics:</label>
-            <DropdownButton id="metrics-dropdown" onClick={() => setMetricsDropdownOpen(!metricsDropdownOpen)} type="button">
+            <DropdownButton id="metrics-dropdown" onClick={() => setMetricsDropdownOpen(!metricsDropdownOpen)} type="button" aria-expanded={metricsDropdownOpen}>
               <span>{visibleMetricsCount} of 9 metrics selected</span>
-              <span className="arrow">{metricsDropdownOpen ? "▲" : "▼"}</span>
+              <DisclosureChevron expanded={metricsDropdownOpen} />
             </DropdownButton>
             <DropdownMenu $isOpen={metricsDropdownOpen}>
               <DropdownItem>

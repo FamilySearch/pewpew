@@ -127,7 +127,7 @@ describe("GET /teststatus (Test Status Page)", () => {
       await assertNoPageError();
       const collapseButton = await $("[data-testid='notes-collapse-button']");
       await collapseButton.waitForExist({ timeout: 15000, timeoutMsg: "Notes collapse button did not appear" });
-      await expect(collapseButton).toHaveText("▼ Expand");
+      await expect(collapseButton).toHaveText("Expand");
       const editorLayout = await $("[data-testid='notes-editor-layout']");
       await expect(editorLayout).not.toExist();
     });
@@ -141,7 +141,7 @@ describe("GET /teststatus (Test Status Page)", () => {
       await notesEditor.waitForExist({ timeout: 15000, timeoutMsg: "Notes editor did not load" });
       const collapseButton = await $("[data-testid='notes-collapse-button']");
       await expect(collapseButton).toExist();
-      await expect(collapseButton).toHaveText("▲ Collapse");
+      await expect(collapseButton).toHaveText("Collapse");
       const editorLayout = await $("[data-testid='notes-editor-layout']");
       await expect(editorLayout).toBeDisplayed();
     });
@@ -151,7 +151,7 @@ describe("GET /teststatus (Test Status Page)", () => {
       await assertNoPageError();
       const collapseButton = await $("[data-testid='notes-collapse-button']");
       await collapseButton.waitForExist({ timeout: 15000, timeoutMsg: "Notes collapse button did not appear" });
-      await expect(collapseButton).toHaveText("▼ Expand");
+      await expect(collapseButton).toHaveText("Expand");
       const editorLayout = await $("[data-testid='notes-editor-layout']");
       await expect(editorLayout).not.toExist();
       await collapseButton.click();
@@ -160,7 +160,7 @@ describe("GET /teststatus (Test Status Page)", () => {
         const currentUrl = await browser.getUrl();
         return currentUrl.includes("notes=1");
       }, { timeout: 5000, timeoutMsg: "URL did not update to include notes=1 after expanding" });
-      await expect(collapseButton).toHaveText("▲ Collapse");
+      await expect(collapseButton).toHaveText("Collapse");
     });
 
     it("clicking the Collapse button should hide the notes editor and remove notes=1 from URL", async () => {
@@ -169,7 +169,7 @@ describe("GET /teststatus (Test Status Page)", () => {
       const editorLayout = await $("[data-testid='notes-editor-layout']");
       await editorLayout.waitForDisplayed({ timeout: 15000, timeoutMsg: "Notes editor did not load expanded" });
       const collapseButton = await $("[data-testid='notes-collapse-button']");
-      await expect(collapseButton).toHaveText("▲ Collapse");
+      await expect(collapseButton).toHaveText("Collapse");
       await collapseButton.click();
       // The editor stays mounted (hidden) after the first expand so drafts survive collapsing
       await editorLayout.waitForDisplayed({ reverse: true, timeout: 5000, timeoutMsg: "Notes editor did not collapse" });
@@ -177,7 +177,7 @@ describe("GET /teststatus (Test Status Page)", () => {
         const currentUrl = await browser.getUrl();
         return !currentUrl.includes("notes=1");
       }, { timeout: 5000, timeoutMsg: "URL still contains notes=1 after collapsing" });
-      await expect(collapseButton).toHaveText("▼ Expand");
+      await expect(collapseButton).toHaveText("Expand");
     });
   });
 

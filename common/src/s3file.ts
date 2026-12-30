@@ -60,7 +60,7 @@ export class PpaasS3File implements S3File {
   public readonly localDirectory: string;
   public readonly localFilePath: string;
   public remoteUrl: string;
-  protected lastModifiedLocal: number; // From fs.stats.mtimeMs
+  protected lastModifiedLocal: number; // From fs.stats.mtimeMs as of the last upload or download
   protected lastModifiedRemote: Date;
   // Protected member so only unit tests that extend this class can set it.
 
@@ -240,6 +240,8 @@ export class PpaasS3File implements S3File {
     });
     if (downloadedDate) {
       this.lastModifiedRemote = downloadedDate;
+      // The local file now matches S3, so upload() should skip it unless it changes
+      this.lastModifiedLocal = (await stat(this.localFilePath)).mtimeMs;
       const tags: Map<string, string> | undefined = await PpaasS3File.getTags("copy", { filename: this.filename, s3Folder: this.s3Folder });
       if (tags && tags.size > 0) {
         this.tags = tags;

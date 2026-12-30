@@ -17,11 +17,27 @@ vi.mock("../../src/clientutil", async (importOriginal) => ({
   formatPageHref: vi.fn((href: string) => href)
 }));
 
+import { ActionButton, IconButton, LinkButton } from ".";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { LinkButton } from ".";
 import { formatPageHref } from "../../src/clientutil";
+import { phoneRule } from "../phoneCss.testutil";
 
 describe("LinkButton", () => {
+  describe("Touch targets", () => {
+    it("makes buttons at least 40x40px on a phone", () => {
+      render(<>
+        <ActionButton>Save</ActionButton>
+        <IconButton aria-label="Delete" />
+      </>);
+      const action = phoneRule(screen.getByRole("button", { name: "Save" }));
+      expect(action).toContain("min-height:40px");
+      expect(action).toContain("min-width:40px");
+      const icon = phoneRule(screen.getByRole("button", { name: "Delete" }));
+      expect(icon).toContain("width:40px");
+      expect(icon).toContain("height:40px");
+    });
+  });
+
   describe("Rendering", () => {
     it("should render children inside the link", () => {
       render(<LinkButton href="/test">Click Me</LinkButton>);

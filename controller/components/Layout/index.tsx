@@ -8,7 +8,7 @@ import {
   PAGE_TEST_HISTORY
 } from "../../types";
 import React, { useEffect, useRef, useState } from "react";
-import { ThemeName, setTheme, themeCss } from "../../src/theme/tokens";
+import { ThemeName, belowSm, minTouchTarget, setTheme, themeCss } from "../../src/theme/tokens";
 import { formatAssetHref, formatPageHref, getBasePath } from "../../src/clientutil";
 import styled, { createGlobalStyle } from "styled-components";
 import Head from "next/head";
@@ -246,6 +246,10 @@ const HeaderLink = styled.a`
     width: 14px;
     height: 14px;
   }
+  @media ${belowSm} {
+    height: auto;
+    min-height: ${minTouchTarget}px;
+  }
 `;
 
 const EnvWrap = styled.div`
@@ -276,6 +280,9 @@ const EnvButton = styled.button`
   }
   &[aria-expanded="true"] svg {
     transform: rotate(180deg);
+  }
+  @media ${belowSm} {
+    height: ${minTouchTarget}px;
   }
 `;
 
@@ -333,6 +340,10 @@ const ThemeButton = styled.button`
   svg {
     width: 16px;
     height: 16px;
+  }
+  @media ${belowSm} {
+    width: ${minTouchTarget}px;
+    height: ${minTouchTarget}px;
   }
 `;
 

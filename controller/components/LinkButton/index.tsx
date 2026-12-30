@@ -1,3 +1,4 @@
+import { belowSm, minTouchTarget } from "../../src/theme/tokens";
 import styled, { css } from "styled-components";
 import Link from "next/link";
 import React from "react";
@@ -51,6 +52,10 @@ const quala = css`
     border-color: var(--bad);
     filter: brightness(1.08);
   }
+  @media ${belowSm} {
+    min-height: ${minTouchTarget}px;
+    min-width: ${minTouchTarget}px;
+  }
 `;
 
 /**
@@ -101,6 +106,10 @@ export const IconButton = styled.button`
   /* Clicks land on the button, not the svg, so handlers can read event.currentTarget */
   svg {
     pointer-events: none;
+  }
+  @media ${belowSm} {
+    width: ${minTouchTarget}px;
+    height: ${minTouchTarget}px;
   }
 `;
 

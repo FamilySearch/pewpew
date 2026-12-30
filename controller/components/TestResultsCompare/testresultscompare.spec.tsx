@@ -45,8 +45,9 @@ vi.mock("chart.js", () => {
 });
 
 import { BucketId, DataPoint, ParsedFileEntry } from "../TestResults/model";
+import { TestResultsCompare, mobileChartOrder } from ".";
+import { anyRule, phoneCss, phoneRule } from "../phoneCss.testutil";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { TestResultsCompare } from ".";
 
 const makeBucketId = (method: string, url: string): BucketId => ({ method, url });
 
@@ -283,6 +284,82 @@ describe("TestResultsCompare", () => {
       const metricCheckboxes = within(metricsContainer!).getAllByRole("checkbox");
       fireEvent.click(metricCheckboxes[2]);
       expect(screen.getByText("6 of 9 metrics selected")).toBeInTheDocument();
+    });
+  });
+
+  describe("Phone layout", () => {
+    const CHART_TITLES = [
+      "Request Count by Endpoint", "Request Count by Host", "Request Count by File",
+      "Median Duration", "Worst 5%", "5xx Errors", "All Errors"
+    ];
+
+    const slots = () => screen.getAllByTestId("compare-chart-slot");
+    const phoneOrder = (slot: Element) => Number(phoneRule(slot).match(/order:(\d+)/)?.[1]);
+
+    beforeEach(() => {
+      render(
+        <TestResultsCompare baselineData={makeTestData()} comparisonData={makeTestData()} baselineLabel="runA20261201" comparisonLabel="runB20261215" />
+      );
+    });
+
+    it("orders the pairs baseline, comparison, baseline, ... for every chart", () => {
+      expect(mobileChartOrder(0, "baseline")).toBe(0);
+      expect(mobileChartOrder(0, "comparison")).toBe(1);
+      expect(mobileChartOrder(3, "baseline")).toBe(6);
+      expect(mobileChartOrder(3, "comparison")).toBe(7);
+    });
+
+    it("puts each baseline chart directly before its comparison twin on a phone", () => {
+      expect(slots()).toHaveLength(CHART_TITLES.length * 2);
+      // Both chart sections are grids of their own; sort each one's slots the way the phone layout does
+      for (const grid of new Set(slots().map((slot) => slot.parentElement!.parentElement!))) {
+        const phoneSequence = Array.from(grid.querySelectorAll("[data-testid='compare-chart-slot']"))
+          .sort((a, b) => phoneOrder(a) - phoneOrder(b))
+          .map((slot) => `${slot.getAttribute("data-run")} ${slot.querySelector("h3")!.textContent!.split(" - ")[1]}`);
+        const titles = phoneSequence.filter((_, i) => i % 2 === 0).map((entry) => entry.replace("baseline ", ""));
+        expect(phoneSequence).toEqual(titles.flatMap((title) => [`baseline ${title}`, `comparison ${title}`]));
+      }
+    });
+
+    it("lets the columns drop out of the layout only on a phone", () => {
+      const column = slots()[0].parentElement!;
+      const columnClass = Array.from(column.classList).find((cls) => cls.startsWith("sc-"))!;
+      expect(phoneCss()).toMatch(new RegExp(`>\\.${columnClass}\\{display:contents;\\}`));
+    });
+
+    it("labels every chart with its run", () => {
+      for (const slot of slots()) {
+        const isBaseline = slot.getAttribute("data-run") === "baseline";
+        expect(within(slot as HTMLElement).getByText(isBaseline ? "Baseline" : "Comparison")).toBeInTheDocument();
+        expect(slot.querySelector("h3")!.textContent).toMatch(isBaseline ? /^runA20261201 - / : /^runB20261215 - /);
+      }
+      for (const title of CHART_TITLES) {
+        expect(screen.getByText(`runA20261201 - ${title}`)).toBeInTheDocument();
+        expect(screen.getByText(`runB20261215 - ${title}`)).toBeInTheDocument();
+      }
+    });
+
+    it("keeps the desktop layout: a baseline column of every chart, then a comparison column", () => {
+      for (const grid of new Set(slots().map((slot) => slot.parentElement!.parentElement!))) {
+        const [baselineColumn, comparisonColumn] = Array.from(grid.children);
+        const runs = (column: Element) => Array.from(column.children).map((slot) => slot.getAttribute("data-run"));
+        expect(new Set(runs(baselineColumn))).toEqual(new Set(["baseline"]));
+        expect(new Set(runs(comparisonColumn))).toEqual(new Set(["comparison"]));
+        expect(runs(baselineColumn)).toHaveLength(runs(comparisonColumn).length);
+      }
+    });
+
+    it("gives legend entries and column options a 40px touch target on a phone", () => {
+      fireEvent.click(screen.getByText("Final Results Comparison"));
+      fireEvent.click(document.getElementById("show-columns-runA20261201")!);
+      const option = screen.getAllByText("Hostname")[0];
+      expect(phoneRule(option)).toContain("min-height:40px");
+    });
+
+    it("scrolls wide tables inside their container", () => {
+      const containerRules = anyRule(screen.getAllByRole("table")[0].parentElement!);
+      expect(containerRules).toContain("overflow-x:auto");
+      expect(containerRules).toContain("max-width:100%");
     });
   });
 });

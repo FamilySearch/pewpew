@@ -21,7 +21,7 @@ import {
   TooltipPositionerFunction
 } from "chart.js";
 import { LogLevel, log } from "../../src/log";
-import { ThemeName, chartTheme, getActiveTheme, onThemeChange, themeColors, typeScale } from "../../src/theme/tokens";
+import { ThemeName, belowSm, chartTheme, getActiveTheme, onThemeChange, themeColors, typeScale } from "../../src/theme/tokens";
 import { DataPoint } from "./model";
 
 const TOOLTIP_ID = "pewpew-chart-tooltip";
@@ -69,6 +69,64 @@ export const crosshairPlugin = {
     ctx.lineTo(x, chartArea.bottom);
     ctx.stroke();
     ctx.restore();
+  }
+};
+
+/** Charts narrower than this (a phone, or one column of the compare view on a phone) get the narrow axis settings. */
+export const NARROW_CHART_WIDTH = 480;
+interface TickSettings { maxTicksLimit?: number; maxRotation?: number; fontSize?: number }
+/** Narrow axes: fewer, larger, unrotated ticks, so the labels neither overlap nor shrink out of reach. */
+export const NARROW_TICKS: Readonly<Record<"x" | "y", TickSettings>> = {
+  x: { maxTicksLimit: 4, maxRotation: 0, fontSize: 12 },
+  y: { maxTicksLimit: 5, fontSize: 12 }
+};
+interface TickOptions { maxTicksLimit?: number; maxRotation?: number; font?: { size?: number } }
+/** Each chart's own (wide) tick settings, saved the first time so a chart that widens again gets them back. */
+const wideTicks = new WeakMap<Chart, Partial<Record<"x" | "y", TickSettings>>>();
+
+/** True on a phone (viewport below the sm breakpoint). Desktop windows never get the narrow ticks. */
+function isPhoneViewport (): boolean {
+  try {
+    return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(belowSm).matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Switches the x and y ticks to NARROW_TICKS while on a phone and the chart is narrower than
+ * NARROW_CHART_WIDTH, and back to the chart's own settings otherwise. Runs before every update,
+ * resizes included.
+ */
+export const responsiveTicksPlugin = {
+  id: "pewpewResponsiveTicks",
+  beforeUpdate (chart: Chart): void {
+    const scales = chart.config?.options?.scales as Partial<Record<"x" | "y", { ticks?: TickOptions }>> | undefined;
+    if (!scales) {
+      return;
+    }
+    let saved = wideTicks.get(chart);
+    if (!saved) {
+      saved = {};
+      for (const axis of ["x", "y"] as const) {
+        const ticks = scales[axis]?.ticks;
+        saved[axis] = { maxTicksLimit: ticks?.maxTicksLimit, maxRotation: ticks?.maxRotation, fontSize: ticks?.font?.size };
+      }
+      wideTicks.set(chart, saved);
+    }
+    const narrow = chart.width > 0 && chart.width < NARROW_CHART_WIDTH && isPhoneViewport();
+    for (const axis of ["x", "y"] as const) {
+      const scale = scales[axis];
+      if (!scale) {
+        continue;
+      }
+      const settings = narrow ? { ...saved[axis], ...NARROW_TICKS[axis] } : saved[axis] ?? {};
+      const ticks: TickOptions = scale.ticks ?? {};
+      ticks.maxTicksLimit = settings.maxTicksLimit;
+      ticks.maxRotation = settings.maxRotation;
+      ticks.font = { ...ticks.font, size: settings.fontSize };
+      scale.ticks = ticks;
+    }
   }
 };
 
@@ -155,7 +213,8 @@ Chart.register(
   Tooltip,
   externalTooltipPlugin,
   crosshairPlugin,
-  clickDetailsPlugin
+  clickDetailsPlugin,
+  responsiveTicksPlugin
 );
 if (Tooltip.positioners) {
   Tooltip.positioners.cursor = (_items, eventPosition) => eventPosition;

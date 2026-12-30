@@ -16,6 +16,7 @@ import { ExcelResultRow, exportResultsToExcel } from "../../src/excelexport";
 import { LogLevel, log } from "../../src/log";
 import { MinMaxTime, compareEndpointAnchorId, minMaxTime } from "../TestResults/utils";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { belowSm, minTouchTarget } from "../../src/theme/tokens";
 import { isAIAnalysisEnabled, useAIAnalysis } from "../AIAnalysisModal/useAIAnalysis";
 import { Chart } from "chart.js";
 import { ChartBox } from "../TestResults/styled";
@@ -76,6 +77,10 @@ const ComparisonChartsGrid = styled.div`
   @media (max-width: 768px) {
     grid-template-columns: 1fr;
   }
+
+  @media ${belowSm} {
+    grid-template-columns: minmax(0, 1fr);
+  }
 `;
 
 /** Each column contains stacked charts */
@@ -86,6 +91,79 @@ const ChartColumn = styled.div`
   min-width: 0;
   overflow: hidden;
 `;
+
+/**
+ * Chart grid whose two columns interleave on a phone: the columns drop out of the layout
+ * (display: contents) so every chart is a grid item, and each one's `order` puts a baseline chart
+ * directly before its comparison twin. Wider screens keep the two columns as they are.
+ */
+const InterleavedChartsGrid = styled(ComparisonChartsGrid)`
+  @media ${belowSm} {
+    & > ${ChartColumn} {
+      display: contents;
+    }
+  }
+`;
+
+export type CompareRun = "baseline" | "comparison";
+
+/** Position of a chart in the phone layout: pair 0 baseline, pair 0 comparison, pair 1 baseline, ... */
+export const mobileChartOrder = (pair: number, run: CompareRun): number => pair * 2 + (run === "baseline" ? 0 : 1);
+
+const runColor = (run: CompareRun) => run === "baseline" ? "var(--cat-perf)" : "var(--euc-600)";
+
+const ChartSlot = styled.div<{ $order: number; $run: CompareRun }>`
+  min-width: 0;
+
+  @media ${belowSm} {
+    order: ${({ $order }) => $order};
+    padding-left: 10px;
+    border-left: 3px solid ${({ $run }) => runColor($run)};
+    ${({ $run }) => $run === "comparison" ? "margin-bottom: 1.5em;" : ""}
+  }
+`;
+
+const ChartTitle = styled.h3`
+  margin: 0 0 0.5em 0;
+  font-size: 14px;
+  color: var(--ink-700);
+`;
+
+/** Which run a chart belongs to. Only shown on a phone, where the pairs interleave. */
+const RunBadge = styled.span<{ $run: CompareRun }>`
+  display: none;
+
+  @media ${belowSm} {
+    display: inline-block;
+    margin-bottom: 4px;
+    padding: 1px 8px;
+    border-radius: var(--radius-sm);
+    background-color: ${({ $run }) => runColor($run)};
+    color: var(--on-accent);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+`;
+
+interface CompareChartSlotProps {
+  run: CompareRun;
+  /** Index of the chart within its column; the baseline and comparison twins share it */
+  pair: number;
+  runLabel: string;
+  title: string;
+  children: React.ReactNode;
+}
+
+/** One titled chart of a compare column, placed in its pair on a phone */
+const CompareChartSlot = ({ run, pair, runLabel, title, children }: CompareChartSlotProps) => (
+  <ChartSlot $order={mobileChartOrder(pair, run)} $run={run} data-testid="compare-chart-slot" data-run={run} data-pair={pair}>
+    <RunBadge $run={run}>{run === "baseline" ? "Baseline" : "Comparison"}</RunBadge>
+    <ChartTitle>{runLabel} - {title}</ChartTitle>
+    {children}
+  </ChartSlot>
+);
 
 /** Custom HTML legend */
 const CustomLegend = styled.div`
@@ -117,6 +195,17 @@ const LegendItem = styled.div<{ $hidden?: boolean }>`
     width: 20px;
     height: 12px;
     border-radius: 2px;
+  }
+
+  /* Endpoint names readable and tappable on a phone; long URLs wrap instead of widening the page */
+  @media ${belowSm} {
+    min-height: ${minTouchTarget}px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+
+    span.color-box {
+      flex: none;
+    }
   }
 `;
 
@@ -374,6 +463,11 @@ const DropdownItem = styled.label`
     cursor: pointer;
     width: 14px;
     height: 14px;
+  }
+
+  @media ${belowSm} {
+    min-height: ${minTouchTarget}px;
+    font-size: 13px;
   }
 `;
 
@@ -698,6 +792,14 @@ interface ChartComponentProps {
   mergeEndpoints: boolean;
   chartType: "median" | "worst5" | "error5xx" | "allErrors";
 }
+
+/** The Performance & Error Metrics charts, in column order */
+const PERFORMANCE_CHARTS: { chartType: ChartComponentProps["chartType"]; title: string }[] = [
+  { chartType: "median", title: "Median Duration" },
+  { chartType: "worst5", title: "Worst 5%" },
+  { chartType: "error5xx", title: "5xx Errors" },
+  { chartType: "allErrors", title: "All Errors" }
+];
 
 const ComparisonChart: React.FC<ChartComponentProps> = ({ displayData, mergeEndpoints, chartType }) => {
   useThemeName(); // re-render legend swatches after restyleCharts on a theme switch
@@ -1366,6 +1468,11 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
   }
 
   const visibleMetricsCount = Object.values(visibleMetrics).filter(Boolean).length;
+  // The two chart columns: baseline on the left, comparison on the right
+  const runs: { run: CompareRun; label: string; data: ParsedFileEntry[]; timeSeries: { time: Date; count: number }[] }[] = [
+    { run: "baseline", label: baselineLabel, data: filteredBaselineData, timeSeries: baselineTimeSeries },
+    { run: "comparison", label: comparisonLabel, data: filteredComparisonData, timeSeries: comparisonTimeSeries }
+  ];
 
   return (
     <Container>
@@ -1430,48 +1537,21 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           <a href="#compare-request-count-charts" className="anchor-link" onClick={(e) => handleAnchorClick(e, "compare-request-count-charts")}>#</a>
         </SectionHeading>
       </div>
-      <ComparisonChartsGrid>
-        <ChartColumn>
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {baselineLabel} - Request Count by Endpoint
-            </h3>
-            <ComparisonRequestCountByEndpointChart displayData={filteredBaselineData} mergeEndpoints={mergeEndpoints} />
-          </div>
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {baselineLabel} - Request Count by Host
-            </h3>
-            <ComparisonRequestCountByHostChart displayData={filteredBaselineData} />
-          </div>
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {baselineLabel} - Request Count by File
-            </h3>
-            <ComparisonRequestCountByFileChart timeSeries={baselineTimeSeries} label={baselineLabel} />
-          </div>
-        </ChartColumn>
-        <ChartColumn>
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {comparisonLabel} - Request Count by Endpoint
-            </h3>
-            <ComparisonRequestCountByEndpointChart displayData={filteredComparisonData} mergeEndpoints={mergeEndpoints} />
-          </div>
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {comparisonLabel} - Request Count by Host
-            </h3>
-            <ComparisonRequestCountByHostChart displayData={filteredComparisonData} />
-          </div>
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {comparisonLabel} - Request Count by File
-            </h3>
-            <ComparisonRequestCountByFileChart timeSeries={comparisonTimeSeries} label={comparisonLabel} />
-          </div>
-        </ChartColumn>
-      </ComparisonChartsGrid>
+      <InterleavedChartsGrid>
+        {runs.map(({ run, label, data, timeSeries }) => (
+          <ChartColumn key={run}>
+            <CompareChartSlot run={run} pair={0} runLabel={label} title="Request Count by Endpoint">
+              <ComparisonRequestCountByEndpointChart displayData={data} mergeEndpoints={mergeEndpoints} />
+            </CompareChartSlot>
+            <CompareChartSlot run={run} pair={1} runLabel={label} title="Request Count by Host">
+              <ComparisonRequestCountByHostChart displayData={data} />
+            </CompareChartSlot>
+            <CompareChartSlot run={run} pair={2} runLabel={label} title="Request Count by File">
+              <ComparisonRequestCountByFileChart timeSeries={timeSeries} label={label} />
+            </CompareChartSlot>
+          </ChartColumn>
+        ))}
+      </InterleavedChartsGrid>
 
       <div id="compare-overview-charts">
         <SectionHeading>
@@ -1479,115 +1559,19 @@ export const TestResultsCompare: React.FC<TestResultsCompareProps> = ({
           <a href="#compare-overview-charts" className="anchor-link" onClick={(e) => handleAnchorClick(e, "compare-overview-charts")}>#</a>
         </SectionHeading>
       </div>
-      <ComparisonChartsGrid>
-        <ChartColumn>
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {baselineLabel} - Median Duration
-            </h3>
-            <QuadPanel>
-              <ComparisonChart
-                displayData={filteredBaselineData}
-                mergeEndpoints={mergeEndpoints}
-                chartType="median"
-              />
-            </QuadPanel>
-          </div>
-
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {baselineLabel} - Worst 5%
-            </h3>
-            <QuadPanel>
-              <ComparisonChart
-                displayData={filteredBaselineData}
-                mergeEndpoints={mergeEndpoints}
-                chartType="worst5"
-              />
-            </QuadPanel>
-          </div>
-
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {baselineLabel} - 5xx Errors
-            </h3>
-            <QuadPanel>
-              <ComparisonChart
-                displayData={filteredBaselineData}
-                mergeEndpoints={mergeEndpoints}
-                chartType="error5xx"
-              />
-            </QuadPanel>
-          </div>
-
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {baselineLabel} - All Errors
-            </h3>
-            <QuadPanel>
-              <ComparisonChart
-                displayData={filteredBaselineData}
-                mergeEndpoints={mergeEndpoints}
-                chartType="allErrors"
-              />
-            </QuadPanel>
-          </div>
-        </ChartColumn>
-
-        <ChartColumn>
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {comparisonLabel} - Median Duration
-            </h3>
-            <QuadPanel>
-              <ComparisonChart
-                displayData={filteredComparisonData}
-                mergeEndpoints={mergeEndpoints}
-                chartType="median"
-              />
-            </QuadPanel>
-          </div>
-
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {comparisonLabel} - Worst 5%
-            </h3>
-            <QuadPanel>
-              <ComparisonChart
-                displayData={filteredComparisonData}
-                mergeEndpoints={mergeEndpoints}
-                chartType="worst5"
-              />
-            </QuadPanel>
-          </div>
-
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {comparisonLabel} - 5xx Errors
-            </h3>
-            <QuadPanel>
-              <ComparisonChart
-                displayData={filteredComparisonData}
-                mergeEndpoints={mergeEndpoints}
-                chartType="error5xx"
-              />
-            </QuadPanel>
-          </div>
-
-          <div>
-            <h3 style={{ margin: "0 0 0.5em 0", fontSize: "14px", color: "var(--ink-700)" }}>
-              {comparisonLabel} - All Errors
-            </h3>
-            <QuadPanel>
-              <ComparisonChart
-                displayData={filteredComparisonData}
-                mergeEndpoints={mergeEndpoints}
-                chartType="allErrors"
-              />
-            </QuadPanel>
-          </div>
-        </ChartColumn>
-      </ComparisonChartsGrid>
+      <InterleavedChartsGrid>
+        {runs.map(({ run, label, data }) => (
+          <ChartColumn key={run}>
+            {PERFORMANCE_CHARTS.map(({ chartType, title }, pair) => (
+              <CompareChartSlot key={chartType} run={run} pair={pair} runLabel={label} title={title}>
+                <QuadPanel>
+                  <ComparisonChart displayData={data} mergeEndpoints={mergeEndpoints} chartType={chartType} />
+                </QuadPanel>
+              </CompareChartSlot>
+            ))}
+          </ChartColumn>
+        ))}
+      </InterleavedChartsGrid>
 
       <TabContainer>
         <Tab $active={activeTab === "endpoint"} onClick={() => setActiveTab("endpoint")}>

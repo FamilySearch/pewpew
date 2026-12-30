@@ -872,6 +872,10 @@ export class PewPewTest {
               await s3File.upload();
             }
           }
+          // Loggers can write to a file that was passed in (i.e. re-running a test). Only uploads if it's changed since we downloaded it
+          for (const s3File of this.additionalS3Files || []) {
+            await s3File.upload();
+          }
           // If we are bypassing the config parser we need to constantly push out the endtimes if we are longer than an hour.
           if (this.testMessage.bypassParser && (Date.now() + TEN_MINUTES > this.ppaasTestStatus.endTime)) {
             this.ppaasTestStatus.endTime = this.testEnd = Date.now() + TEN_MINUTES;
@@ -926,6 +930,10 @@ export class PewPewTest {
         for (const s3File of yamlCreatedFiles.values()) {
           fileUploads.push(s3File.upload(true, true));
         }
+      }
+      // Don't force these or we'd upload input files that never changed
+      for (const s3File of this.additionalS3Files || []) {
+        fileUploads.push(s3File.upload(false, true));
       }
       await Promise.all(fileUploads);
       if (this.pewpewRunning) {

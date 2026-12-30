@@ -379,6 +379,8 @@ describe("PpaasS3File Integration", () => {
           fs.stat(localFile).then((stats: Stats) => {
             log(`fs.stat(${testFilename}) stats = ${JSON.stringify(stats)}`, LogLevel.DEBUG);
             expect(stats).to.not.equal(undefined);
+            // The local time should match the downloaded file so upload() skips it until it changes
+            expect(testPpaasS3FileDownload.getLastModifiedLocal(), "lastModifiedLocal").to.equal(stats.mtimeMs);
             done();
           }).catch((error) => done(error));
         }).catch((error) => done(error));
@@ -403,6 +405,8 @@ describe("PpaasS3File Integration", () => {
           fs.stat(localFile).then((stats: Stats) => {
             log(`fs.stat(${testFilename}) stats = ${JSON.stringify(stats)}`, LogLevel.DEBUG);
             expect(stats).to.not.equal(undefined);
+            // The local time should match the downloaded file so upload() skips it until it changes
+            expect(testPpaasS3FileDownload.getLastModifiedLocal(), "lastModifiedLocal").to.equal(stats.mtimeMs);
             done();
           }).catch((error) => done(error));
         }).catch((error) => done(error));
@@ -421,6 +425,8 @@ describe("PpaasS3File Integration", () => {
           expect(result).to.not.equal(undefined);
           // The time should be updated
           expect(testPpaasS3FileDownload.getLastModifiedRemote().getTime()).to.equal(lastModified.getTime());
+          // Nothing was downloaded so the local time should not be set
+          expect(testPpaasS3FileDownload.getLastModifiedLocal(), "lastModifiedLocal").to.equal(0);
           localFile = undefined;
           expect(testPpaasS3FileDownload.tags, "testPpaasS3FileDownload.tags after").to.not.equal(undefined);
           validateTagMap(testPpaasS3FileDownload.tags!, testTags);
@@ -457,6 +463,8 @@ describe("PpaasS3File Integration", () => {
             log(`fs.stat(${testFilename}) stats = ${JSON.stringify(stats)}`, LogLevel.DEBUG);
             // We should have a stats object
             expect(stats).to.not.equal(undefined);
+            // The local time should match the downloaded file so upload() skips it until it changes
+            expect(testPpaasS3FileDownload.getLastModifiedLocal(), "lastModifiedLocal").to.equal(stats.mtimeMs);
             done();
           }).catch((error) => done(error));
         }).catch((error) => done(error));

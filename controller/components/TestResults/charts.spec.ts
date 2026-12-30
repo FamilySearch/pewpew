@@ -742,7 +742,7 @@ describe("responsiveTicksPlugin", () => {
   it("keeps the chart's own ticks on a wide chart", () => {
     const chart = endpointChart(NARROW_CHART_WIDTH);
     responsiveTicksPlugin.beforeUpdate(chart);
-    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 6, maxRotation: undefined, font: { size: 11 } });
+    expect(chart.config.options.scales.x.ticks).toEqual({ autoSkip: true, maxTicksLimit: 6, font: { size: 11 } });
     expect(chart.config.options.scales.y.ticks).toMatchObject({ maxTicksLimit: 6, font: { size: 11 } });
   });
 
@@ -757,11 +757,34 @@ describe("responsiveTicksPlugin", () => {
     expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 4, maxRotation: 0, font: { size: 12 } });
   });
 
+  it("leaves tick changes made to a wide chart between updates alone", () => {
+    setPhone(false);
+    const chart = endpointChart(900);
+    responsiveTicksPlugin.beforeUpdate(chart);
+    chart.config.options.scales.x.ticks.maxTicksLimit = 10;
+    chart.config.options.scales.y.ticks.font = { size: 14 };
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 10, font: { size: 11 } });
+    expect(chart.config.options.scales.y.ticks).toMatchObject({ maxTicksLimit: 6, font: { size: 14 } });
+  });
+
+  it("restores changes made while wide after a narrow spell", () => {
+    const chart = endpointChart(900);
+    responsiveTicksPlugin.beforeUpdate(chart);
+    chart.config.options.scales.x.ticks.maxTicksLimit = 10;
+    chart.width = 320;
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 4, maxRotation: 0, font: { size: 12 } });
+    chart.width = 900;
+    responsiveTicksPlugin.beforeUpdate(chart);
+    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 10, font: { size: 11 } });
+  });
+
   it("keeps desktop charts unchanged even when a chart is narrow (two compare columns in a small window)", () => {
     setPhone(false);
     const chart = endpointChart(343);
     responsiveTicksPlugin.beforeUpdate(chart);
-    expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 6, maxRotation: undefined, font: { size: 11 } });
+    expect(chart.config.options.scales.x.ticks).toEqual({ autoSkip: true, maxTicksLimit: 6, font: { size: 11 } });
     window.matchMedia = undefined as any;
     responsiveTicksPlugin.beforeUpdate(chart);
     expect(chart.config.options.scales.x.ticks).toMatchObject({ maxTicksLimit: 6, font: { size: 11 } });

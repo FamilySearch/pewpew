@@ -67,6 +67,12 @@ const QuadPanel = styled.div`
   flex-direction: column;
 `;
 
+/**
+ * Media query for the stacked compare layout. The grid drops to one column here, and the baseline and
+ * comparison charts interleave in pairs from the same width so the stacked layout is always paired.
+ */
+export const singleColumn = "(max-width: 768px)";
+
 /** Side-by-side grid layout */
 const ComparisonChartsGrid = styled.div`
   display: grid;
@@ -74,11 +80,7 @@ const ComparisonChartsGrid = styled.div`
   grid-gap: 1.5em;
   margin-bottom: 2em;
 
-  @media (max-width: 768px) {
-    grid-template-columns: 1fr;
-  }
-
-  @media ${belowSm} {
+  @media ${singleColumn} {
     grid-template-columns: minmax(0, 1fr);
   }
 `;
@@ -93,12 +95,12 @@ const ChartColumn = styled.div`
 `;
 
 /**
- * Chart grid whose two columns interleave on a phone: the columns drop out of the layout
+ * Chart grid whose two columns interleave once the grid stacks (singleColumn): the columns drop out of the layout
  * (display: contents) so every chart is a grid item, and each one's `order` puts a baseline chart
  * directly before its comparison twin. Wider screens keep the two columns as they are.
  */
 const InterleavedChartsGrid = styled(ComparisonChartsGrid)`
-  @media ${belowSm} {
+  @media ${singleColumn} {
     & > ${ChartColumn} {
       display: contents;
     }
@@ -107,7 +109,7 @@ const InterleavedChartsGrid = styled(ComparisonChartsGrid)`
 
 export type CompareRun = "baseline" | "comparison";
 
-/** Position of a chart in the phone layout: pair 0 baseline, pair 0 comparison, pair 1 baseline, ... */
+/** Position of a chart in the stacked layout: pair 0 baseline, pair 0 comparison, pair 1 baseline, ... */
 export const mobileChartOrder = (pair: number, run: CompareRun): number => pair * 2 + (run === "baseline" ? 0 : 1);
 
 const runColor = (run: CompareRun) => run === "baseline" ? "var(--cat-perf)" : "var(--euc-600)";
@@ -115,7 +117,7 @@ const runColor = (run: CompareRun) => run === "baseline" ? "var(--cat-perf)" : "
 const ChartSlot = styled.div<{ $order: number; $run: CompareRun }>`
   min-width: 0;
 
-  @media ${belowSm} {
+  @media ${singleColumn} {
     order: ${({ $order }) => $order};
     padding-left: 10px;
     border-left: 3px solid ${({ $run }) => runColor($run)};
@@ -127,13 +129,18 @@ const ChartTitle = styled.h3`
   margin: 0 0 0.5em 0;
   font-size: 14px;
   color: var(--ink-700);
+
+  /* Stacked, the columns are display: contents and no longer clip, so long test ids must wrap */
+  @media ${singleColumn} {
+    overflow-wrap: anywhere;
+  }
 `;
 
-/** Which run a chart belongs to. Only shown on a phone, where the pairs interleave. */
+/** Which run a chart belongs to. Only shown when stacked, where the pairs interleave. */
 const RunBadge = styled.span<{ $run: CompareRun }>`
   display: none;
 
-  @media ${belowSm} {
+  @media ${singleColumn} {
     display: inline-block;
     margin-bottom: 4px;
     padding: 1px 8px;

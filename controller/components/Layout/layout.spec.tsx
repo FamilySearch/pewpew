@@ -281,8 +281,8 @@ describe("Layout Component", () => {
     });
 
     describe("global styles (pages/styles.css)", () => {
-      const styles = readFileSync(resolve(process.cwd(), "pages/styles.css"), "utf8");
-      const phone = styles.slice(styles.indexOf("@media (max-width: 639px)"));
+      const styles = readFileSync(resolve(__dirname, "../../pages/styles.css"), "utf8");
+      const phone = styles.slice(styles.indexOf(`@media ${belowSm}`));
 
       it("switch at the sm breakpoint token", () => {
         expect(phone).not.toBe(styles);

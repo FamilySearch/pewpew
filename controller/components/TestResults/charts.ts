@@ -81,8 +81,9 @@ export const NARROW_TICKS: Readonly<Record<"x" | "y", TickSettings>> = {
   y: { maxTicksLimit: 5, fontSize: 12 }
 };
 interface TickOptions { maxTicksLimit?: number; maxRotation?: number; font?: { size?: number } }
-/** Each chart's own (wide) tick settings, saved the first time so a chart that widens again gets them back. */
-const wideTicks = new WeakMap<Chart, Partial<Record<"x" | "y", TickSettings>>>();
+/** Each chart's own (wide) tick settings, and whether the narrow settings are applied right now. */
+interface TickState { saved: Partial<Record<"x" | "y", TickSettings>>; narrow: boolean }
+const tickState = new WeakMap<Chart, TickState>();
 
 /** True on a phone (viewport below the sm breakpoint). Desktop windows never get the narrow ticks. */
 function isPhoneViewport (): boolean {
@@ -93,34 +94,50 @@ function isPhoneViewport (): boolean {
   }
 }
 
+type TickScales = Partial<Record<"x" | "y", { ticks?: TickOptions }>>;
+
+function snapshotTicks (scales: TickScales): Partial<Record<"x" | "y", TickSettings>> {
+  const saved: Partial<Record<"x" | "y", TickSettings>> = {};
+  for (const axis of ["x", "y"] as const) {
+    const ticks = scales[axis]?.ticks;
+    saved[axis] = { maxTicksLimit: ticks?.maxTicksLimit, maxRotation: ticks?.maxRotation, fontSize: ticks?.font?.size };
+  }
+  return saved;
+}
+
 /**
  * Switches the x and y ticks to NARROW_TICKS while on a phone and the chart is narrower than
- * NARROW_CHART_WIDTH, and back to the chart's own settings otherwise. Runs before every update,
- * resizes included.
+ * NARROW_CHART_WIDTH, and back to the chart's own settings when that stops being true. Checks before
+ * every update, resizes included, but only writes the tick options when the narrow state flips, so
+ * changes made to a wide chart's ticks are left alone.
  */
 export const responsiveTicksPlugin = {
   id: "pewpewResponsiveTicks",
   beforeUpdate (chart: Chart): void {
-    const scales = chart.config?.options?.scales as Partial<Record<"x" | "y", { ticks?: TickOptions }>> | undefined;
+    const scales = chart.config?.options?.scales as TickScales | undefined;
     if (!scales) {
       return;
     }
-    let saved = wideTicks.get(chart);
-    if (!saved) {
-      saved = {};
-      for (const axis of ["x", "y"] as const) {
-        const ticks = scales[axis]?.ticks;
-        saved[axis] = { maxTicksLimit: ticks?.maxTicksLimit, maxRotation: ticks?.maxRotation, fontSize: ticks?.font?.size };
-      }
-      wideTicks.set(chart, saved);
+    let state = tickState.get(chart);
+    if (!state) {
+      state = { saved: {}, narrow: false };
+      tickState.set(chart, state);
     }
     const narrow = chart.width > 0 && chart.width < NARROW_CHART_WIDTH && isPhoneViewport();
+    if (narrow === state.narrow) {
+      return;
+    }
+    state.narrow = narrow;
+    if (narrow) {
+      // Snapshot right before going narrow, so changes made while wide come back afterwards
+      state.saved = snapshotTicks(scales);
+    }
     for (const axis of ["x", "y"] as const) {
       const scale = scales[axis];
       if (!scale) {
         continue;
       }
-      const settings = narrow ? { ...saved[axis], ...NARROW_TICKS[axis] } : saved[axis] ?? {};
+      const settings = narrow ? { ...state.saved[axis], ...NARROW_TICKS[axis] } : state.saved[axis] ?? {};
       const ticks: TickOptions = scale.ticks ?? {};
       ticks.maxTicksLimit = settings.maxTicksLimit;
       ticks.maxRotation = settings.maxRotation;

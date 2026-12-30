@@ -45,8 +45,8 @@ vi.mock("chart.js", () => {
 });
 
 import { BucketId, DataPoint, ParsedFileEntry } from "../TestResults/model";
-import { TestResultsCompare, mobileChartOrder } from ".";
-import { anyRule, phoneCss, phoneRule } from "../phoneCss.testutil";
+import { TestResultsCompare, mobileChartOrder, singleColumn } from ".";
+import { anyRule, mediaCss, mediaRule, phoneCss, phoneRule } from "../phoneCss.testutil";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
 const makeBucketId = (method: string, url: string): BucketId => ({ method, url });
@@ -294,7 +294,7 @@ describe("TestResultsCompare", () => {
     ];
 
     const slots = () => screen.getAllByTestId("compare-chart-slot");
-    const phoneOrder = (slot: Element) => Number(phoneRule(slot).match(/order:(\d+)/)?.[1]);
+    const phoneOrder = (slot: Element) => Number(mediaRule(singleColumn, slot).match(/order:(\d+)/)?.[1]);
 
     beforeEach(() => {
       render(
@@ -321,10 +321,17 @@ describe("TestResultsCompare", () => {
       }
     });
 
-    it("lets the columns drop out of the layout only on a phone", () => {
+    it("lets the columns drop out of the layout only once the grid stacks (768px, the single-column width)", () => {
+      expect(singleColumn).toBe("(max-width: 768px)");
       const column = slots()[0].parentElement!;
       const columnClass = Array.from(column.classList).find((cls) => cls.startsWith("sc-"))!;
-      expect(phoneCss()).toMatch(new RegExp(`>\\.${columnClass}\\{display:contents;\\}`));
+      const contents = new RegExp(`>\\.${columnClass}\\{display:contents;\\}`);
+      expect(mediaCss(singleColumn)).toMatch(contents);
+    });
+
+    it("wraps long chart titles once stacked, where the columns no longer clip", () => {
+      expect(mediaRule(singleColumn, slots()[0].querySelector("h3")!)).toContain("overflow-wrap:anywhere");
+      expect(phoneCss()).not.toMatch(/display:contents/);
     });
 
     it("labels every chart with its run", () => {

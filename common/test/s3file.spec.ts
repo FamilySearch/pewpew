@@ -24,6 +24,7 @@ import {
   mockUploadObject,
   resetMockS3
 } from "./mock.js";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { Stats } from "fs";
 import { expect } from "chai";
 import fs from "fs/promises";
@@ -652,6 +653,37 @@ describe("PpaasS3File", () => {
           done();
         }).catch((error) => done(error));
       }).catch((error) => done(error));
+    });
+  });
+
+  describe("Upload after download", () => {
+    const uploadCount = () => mockS3().commandCalls(PutObjectCommand).length;
+    let uploadsBefore: number;
+
+    beforeEach(async () => {
+      mockGetObject("prior", "text/csv", new Date());
+      mockGetObjectTagging(testPpaasS3FileDownload.tags);
+      mockUploadObject({ filename: testPpaasS3FileDownload.filename, folder: unitTestKeyPrefix });
+      await testPpaasS3FileDownload.download(true);
+      uploadsBefore = uploadCount();
+    });
+
+    afterEach(() => fs.unlink(testPpaasS3FileDownload.localFilePath));
+
+    it("should not upload a downloaded file that hasn't changed", async () => {
+      await testPpaasS3FileDownload.upload();
+      expect(uploadCount() - uploadsBefore).to.equal(0);
+    });
+
+    it("should upload a downloaded file once after it changes", async () => {
+      const { localFilePath } = testPpaasS3FileDownload;
+      // Same size, so only the modified time is different
+      await fs.writeFile(localFilePath, "after");
+      const changed = new Date(Date.now() + 1000);
+      await fs.utimes(localFilePath, changed, changed);
+      await testPpaasS3FileDownload.upload();
+      await testPpaasS3FileDownload.upload();
+      expect(uploadCount() - uploadsBefore).to.equal(1);
     });
   });
 

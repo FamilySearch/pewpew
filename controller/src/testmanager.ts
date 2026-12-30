@@ -496,10 +496,11 @@ export async function validateYamlfile (
       return { json: { message: `Yaml File ${yamlFile.originalFilename || yamlFile.filepath} is referencing log files outside of its directory. Please change them to non-external paths\n{ badLogFiles: ${badLogFiles}, allowedLogLocations: ${logger.PEWPEW_SPLUNK_INJECTED_VARIABLES } }` }, status: 400 };
     }
 
-    // Check the parser to make sure we have them all.
+    // Check the parser to make sure we have them all. Only report the files that were not uploaded.
     const missingFiles: string[] = expectedInputFiles.filter((filename) => !additionalFileNames.includes(filename));
     if (missingFiles.length > 0) {
-      return { json: { message: `Yaml File ${yamlFile.originalFilename || yamlFile.filepath} is expecting files that were not provided: ${missingFiles}, additionalFileNames: ${additionalFileNames}` }, status: 400 };
+      log(`Yaml File ${yamlFile.originalFilename || yamlFile.filepath} is expecting files that were not provided`, LogLevel.WARN, { missingFiles, additionalFileNames });
+      return { json: { message: `Yaml File ${yamlFile.originalFilename || yamlFile.filepath} is expecting files that were not provided: ${missingFiles.join(", ")}` }, status: 400 };
     }
   }
   return { testRunTimeMn, bucketSizeMs };
